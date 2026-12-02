@@ -256,7 +256,7 @@ final class ProcessTap: @unchecked Sendable {
 
     init(process: AudioObjectID, deviceUID: String, name: String) throws {
         self.deviceUID = deviceUID
-        let desc = CATapDescription(stereoMixdownOfProcesses: [NSNumber(value: process)])
+        let desc = CATapDescription(stereoMixdownOfProcesses: [process])
         desc.uuid = UUID()
         desc.muteBehavior = .mutedWhenTapped
         desc.isPrivate = true
