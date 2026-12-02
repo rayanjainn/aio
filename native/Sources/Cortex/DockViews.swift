@@ -28,7 +28,7 @@ struct DockRootView: View {
             ForEach(Array(model.slots.enumerated()), id: \.element.id) { index, slot in
                 switch slot {
                 case .item(let item):
-                    DockIcon(model: model, item: item, itemIndex: itemIndexes[item.id] ?? 0, scale: scale(at: index), isFront: model.frontBundle == item.value)
+                    DockIcon(model: model, item: item, itemIndex: itemIndexes[item.id] ?? 0, size: model.iconSize, length: model.length(of: item), scale: scale(at: index), isFront: model.frontBundle == item.value)
                 case .divider:
                     DockResizeHandle(model: model, vertical: vertical)
                 }
@@ -86,6 +86,11 @@ struct DockIcon: View {
     let model: DockModel
     let item: DockItem
     let itemIndex: Int
+    /// Passed in (not read from `model`) so a size change re-renders every icon: `model` is a plain reference here,
+    /// and SwiftUI skips re-rendering a view whose inputs look unchanged. Reading it from the model is why
+    /// dragging the size handle grew the bar but left the icons as they were (and clipped them when shrinking).
+    let size: CGFloat
+    let length: CGFloat
     let scale: CGFloat
     var isFront = false
     @State private var drag: CGSize = .zero
@@ -100,7 +105,6 @@ struct DockIcon: View {
     }
 
     var body: some View {
-        let size = model.iconSize
         let launching = model.launching.contains(item.id)
         stack(size: size, launching: launching)
             .offset(drag)
@@ -139,7 +143,7 @@ struct DockIcon: View {
 
     @ViewBuilder private func icon(_ size: CGFloat, _ launching: Bool) -> some View {
         if item.kind == .widget {
-            let len = model.length(of: item)
+            let len = length
             DockWidgetTile(kind: item.value, size: size, compact: len <= size * 1.3 || model.isVertical, model: model)
                 .frame(width: len, height: size)
                 .shadow(color: .black.opacity(0.3), radius: 5, y: 2)

@@ -100,7 +100,33 @@ final class WindowSwitcher {
         show()
     }
 
+    private var flagMonitors: [Any] = []
+    private var pendingCommit = false
+
+    /// Opened with ⌥ held (⌥⇥): letting go of ⌥ switches, like ⌘Tab. Opened another way, it waits for ↩.
+    private func watchModifierRelease() {
+        stopWatching()
+        guard NSEvent.modifierFlags.contains(.option) else { return }
+        let handler: (NSEvent) -> Void = { [weak self] e in
+            guard !e.modifierFlags.contains(.option) else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible else { return }
+                self.stopWatching()
+                if self.model.windows.isEmpty { self.pendingCommit = true } else { self.choose(self.model.selected) }
+            }
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: handler) { flagMonitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { handler($0); return $0 }) { flagMonitors.append(m) }
+    }
+
+    private func stopWatching() {
+        flagMonitors.forEach(NSEvent.removeMonitor)
+        flagMonitors.removeAll()
+    }
+
     func show() {
+        pendingCommit = false
+        watchModifierRelease()
         let panel = self.panel ?? build()
         model.windows = []
         model.selected = 0
@@ -127,12 +153,14 @@ final class WindowSwitcher {
                 self.model.loading = false
                 self.model.selected = windows.count > 1 ? 1 : 0
                 self.resize(panel)
+                if self.pendingCommit { self.pendingCommit = false; self.choose(self.model.selected) }
             }
         }
     }
 
     func hide() {
         loadTask?.cancel()
+        stopWatching()
         guard let panel, panel.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ ctx in ctx.duration = 0.1; panel.animator().alphaValue = 0 },
                                              completionHandler: { panel.orderOut(nil) })

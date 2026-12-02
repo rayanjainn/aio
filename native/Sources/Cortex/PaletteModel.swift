@@ -1125,6 +1125,19 @@ final class AppRecency {
         if order.count > 60 { order.removeLast(order.count - 60) }
     }
 
+    /// Every regular app, most recently used first (front app first): the ⌘Tab order.
+    func recent() -> [RunningApp] {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != me }
+        func rank(_ a: NSRunningApplication) -> Int {
+            if a.processIdentifier == front { return -1 }
+            return order.firstIndex(of: a.processIdentifier) ?? (order.count + 1)
+        }
+        return apps.sorted { rank($0) == rank($1) ? ($0.localizedName ?? "") < ($1.localizedName ?? "") : rank($0) < rank($1) }
+            .map { RunningApp(pid: $0.processIdentifier, name: $0.localizedName ?? "App", path: $0.bundleURL?.path ?? "", isHidden: $0.isHidden) }
+    }
+
     /// Regular apps, most recently used first; the app the palette was opened over goes last (you're already in it).
     func ordered(excludingFront front: pid_t?) -> [RunningApp] {
         let me = ProcessInfo.processInfo.processIdentifier

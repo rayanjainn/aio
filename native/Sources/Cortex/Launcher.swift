@@ -389,6 +389,11 @@ struct LauncherView: View {
     let onClose: () -> Void
     @State private var appeared = false
     @FocusState private var searchFocused: Bool
+    @State private var dragID: String?
+    @State private var dragOffset: CGSize = .zero
+    @State private var grab: CGSize = .zero
+    @State private var widgetFrames: [String: CGRect] = [:]
+    @State private var columnFrames: [Bool: CGRect] = [:]
 
     private var iconSize: CGFloat { CGFloat(prefs.launcherIconSize) }
 
@@ -409,7 +414,8 @@ struct LauncherView: View {
                     if prefs.launcherWidgets { widgetColumn(right: true) }
                 }
             }
-            .padding(.horizontal, 70).padding(.top, 70).padding(.bottom, 40)
+            .padding(.horizontal, 44).padding(.top, 64).padding(.bottom, 32)
+            .coordinateSpace(name: "launcher")
             .scaleEffect(appeared ? 1 : 1.04)
             .opacity(appeared ? 1 : 0)
             .opacity(store.openFolder == nil ? 1 : 0.25)
@@ -420,6 +426,8 @@ struct LauncherView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .onPreferenceChange(WidgetFrameKey.self) { widgetFrames = $0 }
+        .onPreferenceChange(WidgetColumnFrameKey.self) { columnFrames = $0 }
         .onAppear { animateIn() }
         .onReceive(NotificationCenter.default.publisher(for: .launcherShown)) { _ in animateIn() }
         .onExitCommand {
@@ -476,13 +484,21 @@ struct LauncherView: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6))
     }
 
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: iconSize + 34, maximum: iconSize + 60), spacing: 18, alignment: .top)]
+    /// Fills the whole width: as many columns as fit (or the number set in Settings), each one stretching, so
+    /// there are no empty margins on wide screens.
+    private var grid: some View {
+        GeometryReader { geo in
+            let spacing: CGFloat = 16
+            let cell = iconSize + 56
+            let auto = max(4, Int((geo.size.width + spacing) / (cell + spacing)))
+            let count = prefs.launcherColumns >= 3 ? Int(prefs.launcherColumns) : auto
+            gridBody(Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count))
+        }
     }
 
-    private var grid: some View {
+    private func gridBody(_ columns: [GridItem]) -> some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 22) {
+            LazyVGrid(columns: columns, spacing: 24) {
                 if !store.query.isEmpty {
                     ForEach(store.searchResults) { app in
                         AppTile(store: store, app: app, iconSize: iconSize, showTitle: prefs.launcherShowTitles, onLaunch: launch)
@@ -507,30 +523,71 @@ struct LauncherView: View {
     @ViewBuilder private func widgetColumn(right: Bool) -> some View {
         let ids = right ? prefs.launcherWidgetLayout.right : prefs.launcherWidgetLayout.left
         if ids.isEmpty {
-            WidgetDropStrip(right: right) { id in move(id, toRight: right, before: nil) }
+            // Empty column: invisible until a widget is being dragged, then a dashed landing zone.
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(dragID == nil ? 0 : 0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(dragID == nil ? 0 : 0.05)))
+                .frame(width: dragID == nil ? 0 : 220).frame(maxHeight: 420)
+                .background(GeometryReader { g in Color.clear.preference(key: WidgetColumnFrameKey.self, value: [right: g.frame(in: .named("launcher"))]) })
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: dragID)
         } else {
             VStack(spacing: 14) {
                 ForEach(ids, id: \.self) { id in
                     widget(id)
-                        .draggable(id)
-                        .dropDestination(for: String.self) { items, _ in
-                            guard let dragged = items.first else { return false }
-                            move(dragged, toRight: right, before: id)
-                            return true
-                        }
+                        .background(GeometryReader { g in Color.clear.preference(key: WidgetFrameKey.self, value: [id: g.frame(in: .named("launcher"))]) })
+                        .scaleEffect(dragID == id ? 1.04 : 1)
+                        .shadow(color: .black.opacity(dragID == id ? 0.45 : 0), radius: dragID == id ? 24 : 0, y: dragID == id ? 14 : 0)
+                        .offset(dragID == id ? dragOffset : .zero)
+                        .zIndex(dragID == id ? 10 : 0)
+                        .gesture(widgetDrag(id))
                         .contextMenu { widgetMenu(id, right: right) }
+                        .accessibilityAction(named: right ? "Move to left column" : "Move to right column") { move(id, toRight: !right, before: nil) }
+                        .accessibilityAction(named: "Move up") { withAnimation(.spring(response: 0.35)) { prefs.launcherWidgetLayout = prefs.launcherWidgetLayout.nudging(id, by: -1) } }
+                        .accessibilityAction(named: "Move down") { withAnimation(.spring(response: 0.35)) { prefs.launcherWidgetLayout = prefs.launcherWidgetLayout.nudging(id, by: 1) } }
                 }
-                Color.clear.frame(height: 60)
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let dragged = items.first else { return false }
-                        move(dragged, toRight: right, before: nil)
-                        return true
-                    }
                 Spacer(minLength: 0)
             }
-            .frame(width: 210)
+            .frame(width: 220)
+            .background(GeometryReader { g in Color.clear.preference(key: WidgetColumnFrameKey.self, value: [right: g.frame(in: .named("launcher"))]) })
             .foregroundStyle(.white)
         }
+    }
+
+    /// Drag a widget anywhere: it follows the pointer, the others make room as it passes, and it can cross to
+    /// the other side. Let go and it settles into the gap.
+    private func widgetDrag(_ id: String) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("launcher"))
+            .onChanged { v in
+                if dragID != id {
+                    dragID = id
+                    grab = CGSize(width: v.startLocation.x - (widgetFrames[id]?.minX ?? 0), height: v.startLocation.y - (widgetFrames[id]?.minY ?? 0))
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+                retarget(id, pointer: v.location)
+                if let f = widgetFrames[id] {
+                    dragOffset = CGSize(width: v.location.x - grab.width - f.minX, height: v.location.y - grab.height - f.minY)
+                }
+            }
+            .onEnded { _ in
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { dragOffset = .zero; dragID = nil }
+            }
+    }
+
+    /// Which column and slot the pointer is over; moves the widget there if that changed.
+    private func retarget(_ id: String, pointer p: CGPoint) {
+        let layout = prefs.launcherWidgetLayout
+        let left = columnFrames[false], right = columnFrames[true]
+        let toRight: Bool
+        if let l = left, let r = right { toRight = abs(p.x - r.midX) < abs(p.x - l.midX) }
+        else { toRight = layout.column(of: id) ?? false }
+        let col = (toRight ? layout.right : layout.left).filter { $0 != id }
+        let before = col.first { other in (widgetFrames[other]?.midY ?? .infinity) > p.y }
+        let current = toRight ? layout.right : layout.left
+        let currentIndex = current.firstIndex(of: id)
+        let targetIndex = before.flatMap { b in col.firstIndex(of: b) } ?? col.count
+        if layout.column(of: id) == toRight, currentIndex == targetIndex { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        move(id, toRight: toRight, before: before)
     }
 
     private func move(_ id: String, toRight: Bool, before: String?) {
@@ -906,4 +963,14 @@ struct LauncherWeatherCard: View {
         .onAppear { service.watch() }
         .onDisappear { service.unwatch() }
     }
+}
+
+struct WidgetFrameKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+struct WidgetColumnFrameKey: PreferenceKey {
+    static let defaultValue: [Bool: CGRect] = [:]
+    static func reduce(value: inout [Bool: CGRect], nextValue: () -> [Bool: CGRect]) { value.merge(nextValue()) { $1 } }
 }

@@ -126,11 +126,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Log.info("Accessibility granted — starting media keys and window features")
                     if Prefs.shared.islandHUD { HUDService.shared.captureKeys() }
                     WindowSnapDrag.shared.start()
+                    if Prefs.shared.cmdTabSwitcher { SwitcherTap.shared.start() }
                 }
             }
         } else {
             WindowSnapDrag.shared.start()
+            if Prefs.shared.cmdTabSwitcher { SwitcherTap.shared.start() }
         }
+        Prefs.shared.$cmdTabSwitcher.dropFirst().removeDuplicates().receive(on: DispatchQueue.main).sink { on in
+            if on { SwitcherTap.shared.start() } else { SwitcherTap.shared.stop() }
+        }.store(in: &cancellables)
         GitHubService.shared.start()
         AppRecency.shared.start()
         if CommandLine.arguments.contains("--grant-permissions") {

@@ -193,8 +193,15 @@ struct ShortcutsPane: View {
     @State private var tick = 0
     @State private var appIDs: [String] = ConfigFile.shortcuts().keys.filter { $0.hasPrefix("app:") }.sorted()
 
+    @ObservedObject private var prefs = Prefs.shared
+
     var body: some View {
         Form {
+            Section("⌘Tab") {
+                Toggle("Use AIO's app switcher for ⌘Tab", isOn: $prefs.cmdTabSwitcher)
+                Text("Apps with live window previews. Hold ⌘: ⇥ next, ⇧⇥ back, ` or ↓ into the app's windows, Q quit, H hide, Esc cancel. Let go to switch. Needs Accessibility.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             ForEach(["General", "Windows"], id: \.self) { group in
                 Section(group) {
                     ForEach(ShortcutTable.all.filter { $0.group == group }, id: \.id) { entry in
@@ -827,6 +834,12 @@ struct LauncherPane: View {
                     HStack {
                         Slider(value: $prefs.launcherIconSize, in: 48...128, step: 4).frame(width: 220)
                         Text("\(Int(prefs.launcherIconSize)) pt").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Columns") {
+                    HStack {
+                        Slider(value: $prefs.launcherColumns, in: 2...14, step: 1).frame(width: 220)
+                        Text(prefs.launcherColumns < 3 ? "Fill the screen" : "\(Int(prefs.launcherColumns))").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
                 Toggle("Show app names", isOn: $prefs.launcherShowTitles)
