@@ -29,7 +29,7 @@ struct SoundPanel: View {
             let current = AudioMixer.defaultOutputUID()
             ForEach(mixer.outputs) { d in
                 PanelRow(title: d.name, symbol: d.name.lowercased().contains("airpods") ? "airpodspro" : d.name.lowercased().contains("display") ? "display" : "hifispeaker",
-                         trailing: d.uid == current ? "checkmark" : nil) { AudioOutput.setDefault(d.id); mixer.refresh() }
+                         trailing: d.uid == current ? "checkmark" : nil) { DefaultOutput.setDefault(d.id); mixer.refresh() }
             }
             Divider().opacity(0.4)
             PanelToggle(title: "Mute microphone everywhere", symbol: mixer.micMuted ? "mic.slash" : "mic", isOn: Binding(get: { mixer.micMuted }, set: { _ in mixer.toggleMic() }))
@@ -78,7 +78,7 @@ struct AppVolumeRow: View {
     }
 }
 
-enum AudioOutput {
+enum DefaultOutput {
     static func setDefault(_ id: AudioObjectID) {
         var dev = id
         var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
