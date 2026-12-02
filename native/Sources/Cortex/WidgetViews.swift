@@ -18,6 +18,7 @@ struct WidgetHostView: View {
                 }
                 .cortexGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), darken: 0.18)
                 .glassRim(cornerRadius: 26)
+                .overlay(alignment: .bottomTrailing) { WidgetResizeHandle(store: store, id: id, size: config.size) }
                 .environment(\.colorScheme, .dark)
                 .contextMenu {
                     Menu("Size") {
@@ -424,5 +425,47 @@ struct WidgetGalleryView: View {
             .padding(18)
         }
         .frame(minWidth: 520, minHeight: 360)
+    }
+}
+
+
+/// Bottom-right corner: drag to step between small, medium and large (the nearest size to where you drag).
+struct WidgetResizeHandle: View {
+    @ObservedObject var store: WidgetStore
+    let id: String
+    let size: WidgetSize
+    @State private var hovering = false
+    @State private var start: (size: CGSize, mouse: CGPoint)?
+
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white.opacity(hovering || start != nil ? 0.8 : 0))
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { _ in
+                    let m = NSEvent.mouseLocation
+                    if start == nil { start = (size.dimensions, m) }
+                    guard let s = start else { return }
+                    let want = CGSize(width: s.size.width + (m.x - s.mouse.x), height: s.size.height + (s.mouse.y - m.y))
+                    let pick = Self.nearest(to: want)
+                    if pick != size { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.update(id) { $0.size = pick } } }
+                }
+                .onEnded { _ in start = nil })
+            .help("Drag to resize")
+            .accessibilityLabel("Resize widget")
+            .accessibilityAdjustableAction { dir in
+                let all = WidgetSize.allCases, i = all.firstIndex(of: size) ?? 0
+                let j = dir == .increment ? min(all.count - 1, i + 1) : max(0, i - 1)
+                store.update(id) { $0.size = all[j] }
+            }
+    }
+
+    static func nearest(to want: CGSize) -> WidgetSize {
+        WidgetSize.allCases.min { a, b in
+            hypot(a.dimensions.width - want.width, a.dimensions.height - want.height) < hypot(b.dimensions.width - want.width, b.dimensions.height - want.height)
+        } ?? .small
     }
 }

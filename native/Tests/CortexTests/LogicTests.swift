@@ -150,6 +150,30 @@ final class GitHubQueryTests: XCTestCase {
     }
 }
 
+final class WidgetGridTests: XCTestCase {
+    let area = CGRect(x: 0, y: 0, width: 1440, height: 875)
+
+    func testSnapsTopLeftToGrid() {
+        let r = WidgetGrid.snap(CGRect(x: 130, y: 500, width: 170, height: 170), in: area, avoiding: [])
+        XCTAssertEqual(r.minX, 24 + 93, accuracy: 0.01)
+        XCTAssertEqual((area.maxY - 24 - r.maxY).truncatingRemainder(dividingBy: 93), 0, accuracy: 0.01)
+    }
+
+    func testStaysOnScreenAndAvoidsOthers() {
+        let off = WidgetGrid.snap(CGRect(x: 1400, y: -50, width: 356, height: 170), in: area, avoiding: [])
+        XCTAssertTrue(area.insetBy(dx: 23, dy: 23).contains(off))
+        let taken = WidgetGrid.snap(CGRect(x: 24, y: 681, width: 170, height: 170), in: area, avoiding: [])
+        let next = WidgetGrid.snap(taken, in: area, avoiding: [taken])
+        XCTAssertFalse(next.insetBy(dx: 2, dy: 2).intersects(taken))
+    }
+
+    func testResizePicksNearestSize() {
+        XCTAssertEqual(WidgetResizeHandle.nearest(to: CGSize(width: 340, height: 180)), .medium)
+        XCTAssertEqual(WidgetResizeHandle.nearest(to: CGSize(width: 360, height: 330)), .large)
+        XCTAssertEqual(WidgetResizeHandle.nearest(to: CGSize(width: 150, height: 160)), .small)
+    }
+}
+
 final class DockResizeTests: XCTestCase {
     func testDragMapsToClampedSize() {
         XCTAssertEqual(DockResizeHandle.size(from: 44, drag: 0), 44)

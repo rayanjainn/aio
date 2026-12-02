@@ -31,6 +31,8 @@ enum DockSlot: Identifiable, Equatable {
 final class DockModel: ObservableObject {
     @Published private(set) var slots: [DockSlot] = []
     @Published var iconSize: CGFloat = 44
+    /// Set by the controller: fans a folder out as a stack above its icon.
+    var onOpenStack: ((DockItem) -> Void)?
     @Published var hovering = false
     @Published var magnify = true
     @Published var edge = "bottom"
@@ -326,7 +328,9 @@ final class DockModel: ObservableObject {
             NSWorkspace.shared.openApplication(at: item.url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 if let error { Log.warn("dock: could not open \(item.id): \(error.localizedDescription)") }
             }
-        case .folder, .trash:
+        case .folder:
+            if let onOpenStack, Prefs.shared.dockStacks { onOpenStack(item) } else { NSWorkspace.shared.open(item.url) }
+        case .trash:
             NSWorkspace.shared.open(item.url)
         case .widget:
             break

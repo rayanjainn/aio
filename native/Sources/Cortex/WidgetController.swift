@@ -106,10 +106,38 @@ final class WidgetController {
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self, weak panel] _ in
             DispatchQueue.main.async {
                 guard let self, let panel, panel.isVisible else { return }
-                self.store.update(id) { $0.x = Double(panel.frame.minX); $0.y = Double(panel.frame.minY) }
+                self.scheduleSnap(id, panel)
             }
         }
         return panel
+    }
+
+    private var snapWork: [String: DispatchWorkItem] = [:]
+
+    /// Once you let go of a dragged widget it springs onto the grid (and into the nearest free spot), so
+    /// widgets line up with even gaps. Off in Settings → Appearance.
+    private func scheduleSnap(_ id: String, _ panel: WidgetPanel) {
+        snapWork[id]?.cancel()
+        let work = DispatchWorkItem { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            if NSEvent.pressedMouseButtons != 0 { self.scheduleSnap(id, panel); return }   // still dragging
+            var frame = panel.frame
+            if Prefs.shared.widgetSnap, let area = (panel.screen ?? NSScreen.main)?.visibleFrame {
+                let others = self.panels.filter { $0.key != id && $0.value.isVisible }.map(\.value.frame)
+                let target = WidgetGrid.snap(frame, in: area, avoiding: others)
+                if target != frame {
+                    frame = target
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
+                        ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.1)
+                        panel.animator().setFrame(target, display: true)
+                    }
+                }
+            }
+            self.store.update(id) { $0.x = Double(frame.minX); $0.y = Double(frame.minY) }
+        }
+        snapWork[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
 
     func showGallery() {
@@ -128,5 +156,40 @@ final class WidgetController {
 
     func describe() -> String {
         "\(store.items.count) widget(s), visible=\(store.visible), panels=\(panels.count)"
+    }
+}
+
+/// The desktop widget grid. Widget sizes are multiples of one 170-pt cell with 16-pt gaps, so a 93-pt pitch
+/// (half a cell plus half a gap) lines every size up with every other. Pure, so it is unit-tested.
+enum WidgetGrid {
+    static let pitch: CGFloat = 93
+    static let margin: CGFloat = 24
+
+    /// Cocoa coordinates (origin bottom-left). Snaps the top-left corner to the grid, keeps it on screen, and
+    /// moves to the nearest free spot if it would overlap another widget.
+    static func snap(_ r: CGRect, in area: CGRect, avoiding others: [CGRect]) -> CGRect {
+        let ox = area.minX + margin, oy = area.maxY - margin
+        func at(_ col: Int, _ row: Int) -> CGRect {
+            var x = ox + CGFloat(col) * pitch, top = oy - CGFloat(row) * pitch
+            x = min(max(x, area.minX + margin), area.maxX - margin - r.width)
+            top = max(min(top, area.maxY - margin), area.minY + margin + r.height)
+            return CGRect(x: x, y: top - r.height, width: r.width, height: r.height)
+        }
+        let col = Int(((r.minX - ox) / pitch).rounded()), row = Int(((oy - r.maxY) / pitch).rounded())
+        let blocked: (CGRect) -> Bool = { c in others.contains { $0.insetBy(dx: 2, dy: 2).intersects(c) } }
+        let first = at(col, row)
+        if !blocked(first) { return first }
+        for radius in 1...8 {
+            var best: CGRect?
+            var bestD = CGFloat.infinity
+            for dc in -radius...radius { for dr in -radius...radius where max(abs(dc), abs(dr)) == radius {
+                let c = at(col + dc, row + dr)
+                guard !blocked(c) else { continue }
+                let d = hypot(c.minX - r.minX, c.minY - r.minY)
+                if d < bestD { bestD = d; best = c }
+            } }
+            if let best { return best }
+        }
+        return first
     }
 }

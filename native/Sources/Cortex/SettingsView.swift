@@ -535,6 +535,10 @@ struct AppearancePane: View {
                 Text("Draws behind the menu bar, so every menu and icon works as before. With \u{201C}Reduce transparency\u{201D} on, macOS draws the menu bar solid and the style can\u{2019}t show through. macOS still picks the text colour from your wallpaper, so Black and Smoked read best in Dark mode.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            Section("Desktop widgets") {
+                Toggle("Snap widgets to a grid when you let go", isOn: $prefs.widgetSnap)
+                Text("Drag a widget's bottom-right corner to resize it.").font(.callout).foregroundStyle(.secondary)
+            }
             Section("Window snapping") {
                 Toggle("Animate snapping", isOn: $prefs.windowAnimate)
                 Toggle("Snap by dragging a window to a screen edge or corner", isOn: $prefs.windowDragSnap)

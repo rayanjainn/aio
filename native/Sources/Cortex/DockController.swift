@@ -97,6 +97,12 @@ final class DockController {
         let previews = DockPreviewController(dock: model)
         previews.anchorProvider = { [weak self] index in self?.anchor(forSlot: index) }
         self.previews = previews
+        model.onOpenStack = { [weak self] item in
+            guard let self, let i = self.model.slots.firstIndex(where: { if case .item(let x) = $0 { return x.id == item.id }; return false }),
+                  let anchor = self.anchor(forSlot: i) else { return }
+            self.previews?.hide()
+            DockStack.shared.toggle(folder: item.url, anchor: anchor, edge: self.model.edge)
+        }
 
         model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
