@@ -6,16 +6,18 @@
 #   bash e2e.sh                 # everything
 #   SHOTS=0 VIDEO=0 bash e2e.sh # no screenshots or clips (only numbers and logs)
 #   HIDE=0 bash e2e.sh          # don't hide your other apps first
-#   ONLY="act snap" bash e2e.sh # only some parts: env palette act snap drag switcher island launcher music dock perf
+#   ONLY="act snap" bash e2e.sh # only some parts: palette act snap drag switcher island launcher music dock more perf
+#   MAXMB=30 bash e2e.sh        # size limit for the zip (default 28 MB): clips, then screenshots are trimmed to fit
 #
 # What it collects: test results and timings, AIO's own logs (~/.cortex/logs), AIO's settings with any key, token
 # or password values blanked, AIO crash reports, CPU/memory samples and call-stack samples of AIO. It never collects
 # your clipboard history, shelf, snippets, screen memory or browser data. Screenshots and clips show the whole screen,
 # which is why it hides your other apps first; run it in a clean account (like the recording one) to be sure.
 set -u
-SHOTS="${SHOTS:-1}"; VIDEO="${VIDEO:-1}"; HIDE="${HIDE:-1}"; ONLY="${ONLY:-}"
+SHOTS="${SHOTS:-1}"; VIDEO="${VIDEO:-1}"; HIDE="${HIDE:-1}"; ONLY="${ONLY:-}"; MAXMB="${MAXMB:-28}"
 STAMP=$(date +%Y%m%d-%H%M%S)
 OUT="${TMPDIR:-/tmp}/aio-e2e-$STAMP"; mkdir -p "$OUT/shots" "$OUT/clips" "$OUT/samples" "$OUT/logs"
+RAW="${TMPDIR:-/tmp}/aio-e2e-raw-$STAMP"; mkdir -p "$RAW"
 RES="$OUT/results.tsv"; printf 'test\tstatus\tms\tdetail\n' > "$RES"
 H="$OUT/h.js"; LABEL="$OUT/.label"; echo "start" > "$LABEL"
 ZIP="$HOME/Desktop/aio-e2e-$STAMP.zip"
@@ -25,8 +27,15 @@ note() { printf '  %s\n' "$*"; }
 want() { [ -z "$ONLY" ] && return 0; case " $ONLY " in *" $1 "*) return 0;; esac; return 1; }
 result() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$RES"; printf '  %-28s %-5s %6s ms  %s\n' "$1" "$2" "$3" "$4"; }
 label() { echo "$1" > "$LABEL"; }
-shot() { [ "$SHOTS" = 1 ] || return 0; screencapture -x "$OUT/shots/$1.png" 2>/dev/null && sips -Z 1800 "$OUT/shots/$1.png" >/dev/null 2>&1; }
-clip() { [ "$VIDEO" = 1 ] || return 0; screencapture -x -V "$2" "$OUT/clips/$1.mov" >/dev/null 2>&1 & }
+# Screenshots: main display only, saved as 1440-px JPEGs (~150 KB). Retina PNGs would be 5-10 MB each.
+shot() {
+  [ "$SHOTS" = 1 ] || return 0
+  screencapture -x -m -t png "$RAW/$1.png" 2>/dev/null || return 0
+  sips -s format jpeg -s formatOptions 55 -Z 1440 "$RAW/$1.png" --out "$OUT/shots/$1.jpg" >/dev/null 2>&1
+  rm -f "$RAW/$1.png"
+}
+# Clips: recorded raw (big), shrunk to 960x540 at the end so the recording itself doesn't slow the tests.
+clip() { [ "$VIDEO" = 1 ] || return 0; screencapture -x -m -V "$2" "$RAW/$1.mov" >/dev/null 2>&1 & }
 js() { osascript -l JavaScript "$H" "$@" </dev/null 2>>"$OUT/helper-errors.txt"; }
 field() { printf '%s' "$1" | /usr/bin/perl -ne 'if (/"'"$2"'":(-?[0-9.]+|"[^"]*")/) { $v=$1; $v =~ s/"//g; print $v }'; }
 key() { js key "$@" >/dev/null; }
@@ -81,16 +90,46 @@ function frontWindow() {
   } catch (e) { return { app: '?', x: -1, y: -1, w: -1, h: -1, err: String(e) }; }
 }
 function fsig(f) { return f.x + ',' + f.y + ',' + f.w + 'x' + f.h; }
+// Main display in points, top-left origin (the same space as window positions). Falls back to Finder's desktop size.
 function screenInfo() {
-  var s = $.NSScreen.screens.objectAtIndex(0), f = s.frame, v = s.visibleFrame;
-  var H = f.size.height;
-  return { w: f.size.width, h: H, vx: v.origin.x, vy: H - (v.origin.y + v.size.height), vw: v.size.width, vh: v.size.height,
-           screens: $.NSScreen.screens.count, scale: s.backingScaleFactor };
+  var out = { screens: [] };
+  try {
+    var all = $.NSScreen.screens, H = all.objectAtIndex(0).frame.size.height;
+    for (var i = 0; i < all.count; i++) {
+      var s = all.objectAtIndex(i), f = s.frame, v = s.visibleFrame, top = 0;
+      try { top = s.safeAreaInsets.top; } catch (e) {}
+      out.screens.push({ x: f.origin.x, y: H - (f.origin.y + f.size.height), w: f.size.width, h: f.size.height,
+                         vx: v.origin.x, vy: H - (v.origin.y + v.size.height), vw: v.size.width, vh: v.size.height,
+                         scale: s.backingScaleFactor, notch: top });
+    }
+  } catch (e) { out.err = String(e); }
+  var m = out.screens[0];
+  if (!m || !(m.w > 0)) {
+    var b = Application('Finder').desktop.window.bounds();
+    m = { x: 0, y: 0, w: b.width || b[2], h: b.height || b[3], vx: 0, vy: 25, vw: b.width || b[2], vh: (b.height || b[3]) - 25, scale: 0, notch: 0 };
+    out.screens = [m]; out.fallback = true;
+  }
+  out.w = m.w; out.h = m.h; out.vx = m.vx; out.vy = m.vy; out.vw = m.vw; out.vh = m.vh; out.scale = m.scale; out.notch = m.notch;
+  out.count = out.screens.length;
+  return out;
+}
+// The AIO Dock: the widest AIO window touching the bottom (or a side) of the main display.
+function dockRect() {
+  var sc = screenInfo(), best = null;
+  aioWindows().forEach(function (w) {
+    var bottom = Math.abs(w.y + w.h - sc.h) < 140 && w.w > 200 && w.h < 260;
+    var side = (w.x < 10 || Math.abs(w.x + w.w - sc.w) < 10) && w.h > 200 && w.w < 260;
+    if ((bottom || side) && (!best || w.w * w.h > best.w * best.h)) { best = w; best.edge = bottom ? 'bottom' : (w.x < 10 ? 'left' : 'right'); }
+  });
+  return best || { x: -1, y: -1, w: 0, h: 0, edge: 'none' };
 }
 function run(argv) {
   var cmd = argv[0];
   if (cmd === 'windows') return JSON.stringify(aioWindows());
   if (cmd === 'screen') return JSON.stringify(screenInfo());
+  if (cmd === 'dockrect') return JSON.stringify(dockRect());
+  if (cmd === 'rclick') { var rx = +argv[1], ry = +argv[2]; mouse(5, rx, ry); delay(0.2); mouse(3, rx, ry); delay(0.05); mouse(4, rx, ry); return 'ok'; }
+  if (cmd === 'click') { var cx = +argv[1], cy = +argv[2]; mouse(5, cx, cy); delay(0.15); mouse(1, cx, cy); delay(0.05); mouse(2, cx, cy); return 'ok'; }
   if (cmd === 'front') return JSON.stringify(frontWindow());
   if (cmd === 'clipcount') return String($.NSPasteboard.generalPasteboard.changeCount);
   if (cmd === 'clipget') { var s = $.NSPasteboard.generalPasteboard.stringForType($.NSPasteboardTypeString); return s.isNil() ? '' : s.js; }
@@ -451,18 +490,52 @@ fi
 if want dock; then
   say "Dock (magnification sweep)"; label dock
   scr=$(js screen); SWD=$(field "$scr" w); SHT=$(field "$scr" h)
-  W=$(js windows)
-  echo "$W" > "$OUT/dock-windows.json"
-  y=$(( ${SHT%.*} - 30 ))
+  js windows > "$OUT/dock-windows.json"
+  d=$(js dockrect); echo "$d" > "$OUT/dock-rect.json"
+  DX=$(field "$d" x); DY=$(field "$d" y); DW=$(field "$d" w); DH=$(field "$d" h); DE=$(field "$d" edge)
+  js hover 200 400 600 >/dev/null; shot 95-dock
+  if [ "$DE" = bottom ]; then
+    y=$(( DY + DH - 34 )); x1=$(( DX + 30 )); x2=$(( DX + DW - 30 ))
+    clip dock 6
+    sample "$AIO_PID" 3 -file "$OUT/samples/dock-sweep.txt" >/dev/null 2>&1 &
+    js sweep "$y" "$x1" "$x2" >/dev/null; js sweep "$y" "$x2" "$x1" >/dev/null
+    js hover $(( DX + DW / 2 )) "$y" 800 >/dev/null; sleep 0.3; shot 96-dock-hover
+    result "dock.sweep" INFO "-" "dock at $DX,$DY ${DW}x$DH; see clips/dock.mp4 and samples/dock-sweep.txt"
+    # Right-click an empty spot of the bar (its presets/settings menu), then a tile.
+    js rclick $(( DX + 14 )) $(( DY + DH / 2 )) >/dev/null; sleep 0.6; shot 97-dock-menu; key 53; sleep 0.3
+    js rclick $(( DX + DW / 3 )) "$y" >/dev/null; sleep 0.6; shot 98-dock-tile-menu; key 53; sleep 0.3
+    # Hover a tile long enough for a window preview.
+    js hover $(( DX + 60 )) "$y" 600 >/dev/null; sleep 1.4; shot 99-dock-preview
+  elif [ "$DE" = none ]; then result "dock.found" FAIL "-" "no AIO Dock window on the main display"
+  else result "dock.sweep" INFO "-" "dock on the $DE edge ($DX,$DY ${DW}x$DH): sweep skipped"; fi
   js hover 200 400 600 >/dev/null
-  shot 95-dock
-  clip dock 5
-  sample "$AIO_PID" 3 -file "$OUT/samples/dock-sweep.txt" >/dev/null 2>&1 &
-  js sweep "$y" $(( ${SWD%.*} / 4 )) $(( ${SWD%.*} * 3 / 4 )) >/dev/null
-  js sweep "$y" $(( ${SWD%.*} * 3 / 4 )) $(( ${SWD%.*} / 4 )) >/dev/null
-  js hover $(( ${SWD%.*} / 2 )) "$y" 800 >/dev/null; sleep 0.3; shot 96-dock-hover
-  js hover 200 400 600 >/dev/null
-  result "dock.sweep" INFO "-" "see clips/dock.mov and samples/dock-sweep.txt"
+fi
+
+# ---- more surfaces (through AIO's own cortex:// links, so no coordinates are guessed) ---------------------------------
+if want more; then
+  say "More: ⌘K actions, Island pages, music styles, widgets, timer, settings"; label more
+  # ⌘K: Enter on a sum copies the answer.
+  js clipset "AIO-E2E-BEFORE" >/dev/null
+  key 40 cmd; sleep 0.45; js typeslow "12*12" 0.04 >/dev/null; sleep 0.7; key 36; sleep 0.6
+  got=$(js clipget); result "palette.enter-calc" "$( [ "$got" = 144 ] && echo PASS || echo WARN)" "-" "clipboard after Enter: '$(echo "$got" | cut -c1-20)'"
+  key 53; sleep 0.3
+  # ⌘K empty state, and the query that should list what it can do.
+  key 40 cmd; sleep 0.6; shot 31-palette-empty-again; js typeslow "?" 0.05 >/dev/null; sleep 0.7; shot 32-palette-help; key 53; sleep 0.3
+  for page in shelf tools calendar; do
+    open "cortex://run/island.$page"; sleep 1.1; shot "74-island-$page"
+  done
+  open "cortex://run/island.collapse"; sleep 0.8
+  open "cortex://run/timer.5"; sleep 1.2; shot 75-island-timer; open "cortex://run/timer.stop"; sleep 0.6
+  # Music player: the five styles and lyrics.
+  open "cortex://run/music.open"; sleep 1.2
+  n=1; for kc in 18 19 20 21 23; do key "$kc" ""; sleep 1.0; shot "91-music-style-$n"; n=$((n + 1)); done
+  js type "l" >/dev/null; sleep 1.0; shot 92-music-lyrics; js type "l" >/dev/null
+  open "cortex://run/music.close"; sleep 0.8
+  # Widgets gallery, launcher widgets, settings.
+  open "cortex://run/app.addWidget"; sleep 1.2; shot 93-widget-gallery; key 53; sleep 0.5
+  open "cortex://run/app.settings"; sleep 1.5; shot 94-settings
+  osascript -e 'tell application "System Events" to keystroke "w" using command down' >/dev/null 2>&1; sleep 0.5
+  result "more.surfaces" INFO "-" "screenshots 31-32, 74-75, 91-94"
 fi
 
 # ---- wrap up ---------------------------------------------------------------------------------------------------------
@@ -489,11 +562,30 @@ awk -F'\t' 'NR>1 && $3!="" { n[$2]++; s[$2]+=$3; if ($3>m[$2]) m[$2]=$3; if ($4>
   END { printf "%-16s %8s %8s %8s\n", "test", "avg cpu", "max cpu", "max MB"; for (k in n) printf "%-16s %7.1f%% %7.1f%% %8d\n", k, s[k]/n[k], m[k], mem[k] }' \
   "$OUT/perf.tsv" > "$OUT/perf-summary.txt" 2>/dev/null
 
-rm -f "$H" "$LABEL"
+say "Shrinking clips"
+for f in "$RAW"/*.mov; do
+  [ -f "$f" ] || continue
+  b=$(basename "$f" .mov)
+  if avconvert --preset Preset960x540 --source "$f" --output "$OUT/clips/$b.mp4" --replace >/dev/null 2>&1 \
+     || avconvert -p PresetLowQuality -s "$f" -o "$OUT/clips/$b.mp4" >/dev/null 2>&1; then
+    note "$b: $(du -h "$OUT/clips/$b.mp4" | cut -f1)"
+  else note "$b: couldn't shrink, left out"; fi
+done
+rm -rf "$RAW" "$H" "$LABEL"
 pass=$(grep -c $'\tPASS\t' "$RES"); fail=$(grep -c $'\tFAIL\t' "$RES"); warn=$(grep -c $'\tWARN\t' "$RES")
 say "Results: $pass passed, $fail failed, $warn to check"
 cat "$OUT/perf-summary.txt" 2>/dev/null | sed 's/^/  /'
-(cd "$(dirname "$OUT")" && zip -qr "$ZIP" "$(basename "$OUT")")
+# Fit the size limit: drop the biggest clips first, then shrink screenshots further.
+zipit() { rm -f "$ZIP"; (cd "$(dirname "$OUT")" && zip -qr -9 "$ZIP" "$(basename "$OUT")"); }
+mb() { echo $(( $(stat -f %z "$ZIP") / 1048576 )); }
+zipit
+while [ "$(mb)" -ge "$MAXMB" ] && ls "$OUT"/clips/*.mp4 >/dev/null 2>&1; do
+  big=$(ls -S "$OUT"/clips/*.mp4 | head -1); note "over ${MAXMB} MB: leaving out $(basename "$big")"; rm -f "$big"; zipit
+done
+if [ "$(mb)" -ge "$MAXMB" ]; then
+  note "still over ${MAXMB} MB: shrinking screenshots"
+  for f in "$OUT"/shots/*.jpg; do sips -s formatOptions 40 -Z 1000 "$f" >/dev/null 2>&1; done; zipit
+fi
 say "Done → $ZIP ($(du -h "$ZIP" | cut -f1))"
 note "Send that zip back. Your other apps are hidden, not closed: click them in the Dock to bring them back."
 open -R "$ZIP" 2>/dev/null
