@@ -5,15 +5,29 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${1:-0.0.0-dev}"
 
+# ARCHS="arm64 x86_64" (default) builds a universal app for Apple Silicon and Intel Macs. Branch test builds pass
+# ARCHS=arm64: the engine is built with full LTO on one core per target (~6 min each), so Intel doubles the time.
+ARCHS="${ARCHS:-arm64 x86_64}"
+SWIFT_ARCH_FLAGS=""; TARGETS=""; TARGET_FLAGS=""
+for a in $ARCHS; do
+  SWIFT_ARCH_FLAGS="$SWIFT_ARCH_FLAGS --arch $a"
+  t=$([ "$a" = arm64 ] && echo aarch64-apple-darwin || echo x86_64-apple-darwin)
+  TARGETS="$TARGETS $t"; TARGET_FLAGS="$TARGET_FLAGS --target $t"
+done
+echo "== architectures: $ARCHS"
+
 swift --version
-swift build -c release --arch arm64 --arch x86_64
-BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Cortex"
+# shellcheck disable=SC2086
+swift build -c release $SWIFT_ARCH_FLAGS
+# shellcheck disable=SC2086
+BIN="$(swift build -c release $SWIFT_ARCH_FLAGS --show-bin-path)/Cortex"
 
 echo "== cortexd (search engine, installed as Helpers/aiod)"
-rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null 2>&1 || true
-( cd ../cortexd
-  cargo build --release --target aarch64-apple-darwin
-  cargo build --release --target x86_64-apple-darwin )
+# shellcheck disable=SC2086
+rustup target add $TARGETS >/dev/null 2>&1 || true
+# One cargo run for every target: they compile side by side instead of one after the other.
+# shellcheck disable=SC2086
+( cd ../cortexd && cargo build --release $TARGET_FLAGS )
 
 OUT=build
 APP="$OUT/AIO.app"
@@ -21,8 +35,9 @@ rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AIO"
 mkdir -p "$APP/Contents/Helpers"
-lipo -create ../cortexd/target/aarch64-apple-darwin/release/cortexd ../cortexd/target/x86_64-apple-darwin/release/cortexd \
-  -output "$APP/Contents/Helpers/aiod"
+ENGINES=""; for t in $TARGETS; do ENGINES="$ENGINES ../cortexd/target/$t/release/cortexd"; done
+# shellcheck disable=SC2086
+lipo -create $ENGINES -output "$APP/Contents/Helpers/aiod"
 codesign --force --sign - "$APP/Contents/Helpers/aiod"
 sed "s/__VERSION__/${VERSION}/g" Info.plist > "$APP/Contents/Info.plist"
 cp -a Resources/mediaremote "$APP/Contents/Resources/mediaremote"

@@ -16,6 +16,7 @@ enum RowKind: Equatable {
     case script(String)           // run a user script
     case pin(Int, String)         // pasted text (⌘↩ unpins)
     case file(String)             // open a file (⌘↩ reveals, ⌥↩ Quick Look)
+    case repo(String)             // a GitHub repository "owner/name" (⌘↩ its actions, ⌘⇧↩ copy clone URL)
 }
 
 struct PaletteRow: Identifiable, Equatable {
@@ -150,6 +151,19 @@ final class PaletteModel: ObservableObject {
             body += Self.rowHeight
         }
         return Self.searchHeight + strip + min(body, Self.maxBody + 8 - strip) + Self.footerHeight
+    }
+
+    var currentGeneration: Int { generation }
+
+    /// Rows that arrived later for the query current at `gen` (GitHub searches): they replace the placeholder
+    /// row with id `removing` and go after what is already shown.
+    func appendLate(_ new: [PaletteRow], gen: Int, removing placeholder: String) {
+        guard gen == generation else { return }
+        let keep = selection
+        var list = rows.filter { $0.id != placeholder }
+        list += new.filter { r in !list.contains { $0.id == r.id } }
+        rows = list
+        selection = min(keep, max(rows.count - 1, 0))
     }
 
     private func addAsync(_ row: PaletteRow) {
@@ -291,7 +305,7 @@ final class PaletteModel: ObservableObject {
             }
             return
         }
-        let special = q.hasPrefix(":") || q.hasPrefix(">") || q.hasPrefix("?") || q.lowercased().hasPrefix("ask ")
+        let special = q.hasPrefix(":") || q.hasPrefix(">") || q.hasPrefix("?") || q.lowercased().hasPrefix("ask ") || Self.isGitHubQuery(q.lowercased())
         guard let client, !special else { message = nil; return }
 
         // `clip …` searches the clipboard history only.
@@ -603,34 +617,8 @@ final class PaletteModel: ObservableObject {
         if lower == "help" || lower.hasPrefix("help ") || lower == "what can you do" {
             return PaletteCapability.helpRows(filter: String(q.dropFirst(4)).trimmingCharacters(in: .whitespaces))
         }
-        if lower == "gh" || lower.hasPrefix("gh ") || lower == "github" || lower.hasPrefix("github ") {
-            let gh = GitHubService.shared
-            let rest = String(q.drop(while: { $0 != " " })).trimmingCharacters(in: .whitespaces).lowercased()
-            if !gh.connected {
-                out.append(PaletteRow(id: "gh.connect", title: "Connect GitHub", subtitle: "Settings → Connections: your notifications, PRs and reviews right here",
-                                      symbol: "link.circle", iconPath: nil, tag: "", kind: .command("app.settings"), section: "GitHub"))
-            } else {
-                gh.refresh()
-                let groups: [(String, [GHItem])] = [("Waiting for your review", gh.reviewRequests), ("Notifications", gh.notifications),
-                                                    ("Your pull requests", gh.myPRs), ("Assigned to you", gh.assigned)]
-                for (section, items) in groups {
-                    for item in items where rest.isEmpty || item.title.lowercased().contains(rest) || item.repo.lowercased().contains(rest) {
-                        let symbol = item.kind == "review" ? "eye" : item.kind == "pr" ? "arrow.triangle.pull" : item.kind == "issue" ? "smallcircle.filled.circle" : "bell"
-                        out.append(PaletteRow(id: "gh:\(item.id)", title: item.title,
-                                              subtitle: item.repo + (item.number > 0 ? " #\(item.number)" : "") + (item.updated.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? ""),
-                                              symbol: symbol, iconPath: nil, tag: "", kind: .web(item.url.absoluteString), section: section))
-                    }
-                }
-                if !rest.isEmpty, let q = rest.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-                    out.append(PaletteRow(id: "gh.search", title: "Search GitHub for “\(rest)”", subtitle: "github.com", symbol: "magnifyingglass",
-                                          iconPath: nil, tag: "", kind: .web("https://github.com/search?q=\(q)"), section: "GitHub"))
-                }
-                if out.isEmpty {
-                    out.append(PaletteRow(id: "gh.empty", title: "All clear on GitHub", subtitle: "No notifications, reviews or open PRs" + (rest.isEmpty ? "" : " matching “\(rest)”"),
-                                          symbol: "checkmark.circle", iconPath: nil, tag: "", kind: .web("https://github.com"), section: "GitHub"))
-                }
-            }
-            return out
+        if Self.isGitHubQuery(lower) {
+            return githubRows(q + (query.hasSuffix(" ") ? " " : ""))
         }
         if lower == "pin" || lower == "pins" || lower.hasPrefix("pin ") || lower.hasPrefix("pins ") {
             let rest = String(q.drop(while: { $0 != " " })).trimmingCharacters(in: .whitespaces).lowercased()
@@ -908,6 +896,7 @@ final class PaletteModel: ObservableObject {
         case .script: return [("↩", "Run")]
         case .file: return [("↩", "Open"), ("⌘↩", "Reveal"), ("⌥↩", "Quick Look")]
         case .pin: return [("↩", "Paste"), ("⌘↩", "Unpin")]
+        case .repo: return [("↩", "Open"), ("⌘↩", "Actions"), ("⌘⇧↩", "Copy clone URL")]
         }
     }
 
@@ -952,12 +941,14 @@ final class PaletteModel: ObservableObject {
         let cmd = modifiers.contains(.command), shift = modifiers.contains(.shift)
         switch row.kind {
         case .copy(let value):
+            if value.isEmpty { return false }   // placeholder rows ("Searching GitHub…", hints)
             copy(value)
             return true
         case .command(let id):
             if id == "app.clipboard" { query = "clip "; return false }
             if id.hasPrefix("query:") { query = String(id.dropFirst(6)); return false }
             if id.hasPrefix("win:"), let w = windowCache[id] { WindowService.raise(w); return true }
+            if id.hasPrefix("gh.") { GitHubIndex.shared.perform(id); return true }
             if id == "app.memory" { query = "mem "; return false }
             if id.hasPrefix("quickadd.") {
                 let reminder = id.hasPrefix("quickadd.reminder:")
@@ -981,6 +972,11 @@ final class PaletteModel: ObservableObject {
             return true
         case .web(let url):
             if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+            return true
+        case .repo(let name):
+            if cmd && shift { copy("https://github.com/\(name).git"); return true }
+            if cmd { query = "gh repo \(name) "; return false }
+            if let u = URL(string: "https://github.com/" + name) { NSWorkspace.shared.open(u) }
             return true
         case .shell(let command):
             SystemCommands.runInTerminal(command)

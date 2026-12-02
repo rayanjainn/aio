@@ -107,6 +107,7 @@ final class GitHubService: ObservableObject {
                 if let n = try? await notes { notifications = n; notificationsAllowed = true } else { notificationsAllowed = false }
                 lastUpdated = Date()
                 status = "Signed in as \(login)"
+                await GitHubIndex.shared.loadRepos()
             } catch {
                 status = "Couldn't reach GitHub: \(error.localizedDescription)"
                 if (error as NSError).code == 401 { login = "" }
@@ -136,6 +137,7 @@ final class GitHubService: ObservableObject {
             let message = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["message"] as? String ?? "HTTP \(code)"
             throw NSError(domain: "GitHub", code: code, userInfo: [NSLocalizedDescriptionKey: message])
         }
+        if data.isEmpty { return [String: Any]() }   // 204/205: starring, marking notifications read
         return try JSONSerialization.jsonObject(with: data)
     }
 
@@ -374,10 +376,10 @@ struct ConnectionsPane: View {
                     if gh.connected { Button("Disconnect") { token = ""; gh.setToken("") } }
                     Spacer()
                     Button("Create a token…") {
-                        NSWorkspace.shared.open(URL(string: "https://github.com/settings/tokens/new?scopes=repo,notifications,read:user&description=AIO")!)
+                        NSWorkspace.shared.open(URL(string: "https://github.com/settings/tokens/new?scopes=repo,notifications,read:user,gist,read:org&description=AIO")!)
                     }
                 }
-                Text("A classic token with repo, notifications and read:user is enough. It stays in ~/.cortex/native/connections.json, readable only by you, and is never exported.")
+                Text("A classic token with repo, notifications, read:user, gist and read:org covers everything (gist only for creating gists). It stays in ~/.cortex/native/connections.json, readable only by you, and is never exported.")
                     .font(.caption).foregroundStyle(.secondary)
                 if gh.connected {
                     LabeledContent("Notifications", value: gh.notificationsAllowed ? "\(gh.notifications.count) unread" : "token can't read notifications")
@@ -385,7 +387,8 @@ struct ConnectionsPane: View {
                     LabeledContent("Your open PRs", value: "\(gh.myPRs.count)")
                     LabeledContent("Assigned issues", value: "\(gh.assigned.count)")
                     LabeledContent("Contributions this year", value: "\(gh.totalContributions)")
-                    Text("Add the GitHub widget from the menu bar (Add Widget…) or the Dock (right-click → Add widget), or type  gh  in ⌘K.")
+                    LabeledContent("Repositories", value: "\(GitHubIndex.shared.repos.count)")
+                    Text("In ⌘K:  gh  (inbox and commands) · gh repo · gh pr · gh issue · gh code · gh user · gh stars · gh runs · gh gist · gh new. Also the GitHub widget (Add Widget…) and the Dock.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

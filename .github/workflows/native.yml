@@ -61,6 +61,9 @@ jobs:
           swift --version
           sw_vers
       - name: Build app + dmg
+        # Test builds (no tag) are Apple Silicon only, about twice as fast; tagged pre-releases are universal.
+        env:
+          ARCHS: ${{ inputs.tag && 'arm64 x86_64' || 'arm64' }}
         run: native/scripts/bundle.sh "${{ inputs.tag || '0.3.0-dev' }}"
       - uses: actions/upload-artifact@v4
         with:

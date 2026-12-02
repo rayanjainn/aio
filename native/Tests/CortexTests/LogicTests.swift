@@ -127,6 +127,29 @@ final class WindowGeometryTests: XCTestCase {
     }
 }
 
+final class GitHubQueryTests: XCTestCase {
+    func testRepoNames() {
+        XCTAssertTrue(GitHubIndex.isRepoName("rayanjainn/aio"))
+        XCTAssertTrue(GitHubIndex.isRepoName("apple/swift-nio"))
+        XCTAssertTrue(GitHubIndex.isRepoName("a.b/c_d"))
+        XCTAssertFalse(GitHubIndex.isRepoName("aio"))
+        XCTAssertFalse(GitHubIndex.isRepoName("a/b/c"))
+        XCTAssertFalse(GitHubIndex.isRepoName("/aio"))
+        XCTAssertFalse(GitHubIndex.isRepoName("some words/x"))
+    }
+
+    func testEncodingKeepsQualifiersSafe() {
+        XCTAssertEqual(GitHubIndex.enc("is:pr c++ a&b"), "is:pr%20c%2B%2B%20a%26b")
+    }
+
+    @MainActor func testGitHubPrefixes() {
+        XCTAssertTrue(PaletteModel.isGitHubQuery("gh"))
+        XCTAssertTrue(PaletteModel.isGitHubQuery("gh repo x"))
+        XCTAssertTrue(PaletteModel.isGitHubQuery("github"))
+        XCTAssertFalse(PaletteModel.isGitHubQuery("ghost"))
+    }
+}
+
 final class DockResizeTests: XCTestCase {
     func testDragMapsToClampedSize() {
         XCTAssertEqual(DockResizeHandle.size(from: 44, drag: 0), 44)
