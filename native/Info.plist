@@ -31,6 +31,8 @@
 	<string>AIO adds reminders you type in the palette.</string>
 	<key>NSRemindersUsageDescription</key>
 	<string>AIO adds reminders you type in the palette.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>AIO changes each app's volume, output device and EQ (Sound in the Top Bar). Audio never leaves your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>AIO listens only while you dictate.</string>
 	<key>NSLocationUsageDescription</key>

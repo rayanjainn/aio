@@ -71,12 +71,14 @@ final class Prefs: ObservableObject {
     @Published var menuBarStyle: String = "off" { didSet { save() } }
     @Published var cmdTabSwitcher: Bool = true { didSet { save() } }
     @Published var launcherColumns: Double = 0 { didSet { save() } }
-    @Published var theme: String = "frost" { didSet { save() } }
+    @Published var theme: String = "graphite" { didSet { save() } }
     @Published var widgetSnap: Bool = true { didSet { save() } }
     @Published var dockStacks: Bool = true { didSet { save() } }
     @Published var topBar: Bool = false { didSet { save() } }
     @Published var topBarModules: [String] = TopBarModule.standard.map(\.rawValue) { didSet { save() } }
     @Published var topBarSeconds: Bool = false { didSet { save() } }
+    @Published var topBarPinned: [String] = [] { didSet { save() } }
+    @Published var topBarProfiles: [String: [String]] = [:] { didSet { save() } }
 
     private var loading = true
 
@@ -95,6 +97,7 @@ final class Prefs: ObservableObject {
         var paletteWidth: Double?, paletteRows: Double?, paletteChips: Bool?, windowAnimate: Bool?, windowDragSnap: Bool?, windowGap: Double?, menuBarStyle: String?
         var cmdTabSwitcher: Bool?, launcherColumns: Double?, theme: String?, widgetSnap: Bool?, dockStacks: Bool?
         var topBar: Bool?, topBarModules: [String]?, topBarSeconds: Bool?
+        var topBarPinned: [String]?, topBarProfiles: [String: [String]]?
     }
 
     private static var url: URL {
@@ -166,12 +169,14 @@ final class Prefs: ObservableObject {
             menuBarStyle = s.menuBarStyle ?? "off"
             cmdTabSwitcher = s.cmdTabSwitcher ?? true
             launcherColumns = s.launcherColumns ?? 0
-            theme = s.theme ?? "frost"
+            theme = s.theme ?? "graphite"
             widgetSnap = s.widgetSnap ?? true
             dockStacks = s.dockStacks ?? true
             topBar = s.topBar ?? false
             topBarModules = s.topBarModules ?? TopBarModule.standard.map(\.rawValue)
             topBarSeconds = s.topBarSeconds ?? false
+            topBarPinned = s.topBarPinned ?? []
+            topBarProfiles = s.topBarProfiles ?? [:]
         }
         loading = false
     }
@@ -214,7 +219,8 @@ final class Prefs: ObservableObject {
                        launcherWidgetLayout: launcherWidgetLayout,
                        paletteWidth: paletteWidth, paletteRows: paletteRows, paletteChips: paletteChips, windowAnimate: windowAnimate, windowDragSnap: windowDragSnap, windowGap: windowGap, menuBarStyle: menuBarStyle,
                        cmdTabSwitcher: cmdTabSwitcher, launcherColumns: launcherColumns, theme: theme, widgetSnap: widgetSnap, dockStacks: dockStacks,
-                       topBar: topBar, topBarModules: topBarModules, topBarSeconds: topBarSeconds)
+                       topBar: topBar, topBarModules: topBarModules, topBarSeconds: topBarSeconds,
+                       topBarPinned: topBarPinned, topBarProfiles: topBarProfiles)
         let url = Self.url
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(s) else { return }

@@ -15,7 +15,7 @@ import IOKit.pwr_mgt
 // MARK: - Modules
 
 enum TopBarModule: String, CaseIterable, Identifiable {
-    case music, search, sound, display, cc, wifi, bluetooth, battery, focus, stats, net, meeting, timer, weather, clipboard, awake, extras, clock
+    case music, search, sound, mic, display, cc, wifi, bluetooth, battery, health, focus, vpn, stats, net, meeting, timer, weather, clipboard, notes, awake, extras, clock
     var id: String { rawValue }
 
     var title: String {
@@ -23,6 +23,10 @@ enum TopBarModule: String, CaseIterable, Identifiable {
         case .music: "Now playing"
         case .search: "Search (⌘K)"
         case .sound: "Sound"
+        case .mic: "Microphone mute"
+        case .health: "Battery health"
+        case .vpn: "VPN & network"
+        case .notes: "Scratchpad"
         case .display: "Display"
         case .cc: "Control Center"
         case .wifi: "Wi-Fi"
@@ -46,6 +50,10 @@ enum TopBarModule: String, CaseIterable, Identifiable {
         case .music: "music.note"
         case .search: "magnifyingglass"
         case .sound: "speaker.wave.2"
+        case .mic: "mic"
+        case .health: "heart.text.square"
+        case .vpn: "lock.shield"
+        case .notes: "note.text"
         case .display: "sun.max"
         case .cc: "switch.2"
         case .wifi: "wifi"
@@ -71,7 +79,6 @@ enum TopBarModule: String, CaseIterable, Identifiable {
         case .bluetooth: "bluetooth"
         case .battery: "battery"
         case .cc: "controlcenter"
-        case .clock: "clock"
         case .focus: "focus"
         default: nil
         }
@@ -85,6 +92,7 @@ enum TopBarModule: String, CaseIterable, Identifiable {
 @MainActor
 final class TopBarModel: ObservableObject {
     @Published var appName = ""
+    @Published var bundleID = ""
     @Published var appIcon: NSImage?
     /// The front app's menu titles after its app menu (File, Edit, …).
     @Published var titles: [String] = []
@@ -325,6 +333,7 @@ final class TopBarController {
         let me = ProcessInfo.processInfo.processIdentifier
         guard pid != me else { return }        // AIO's own panels don't take over the bar
         model.appName = app.localizedName ?? ""
+        model.bundleID = app.bundleIdentifier ?? ""
         model.appIcon = app.icon
         axQueue.async { [weak self] in
             let items = AXMenus.menuBarItems(pid: pid)
@@ -366,7 +375,7 @@ final class TopBarController {
         switch module {
         case .search: (NSApp.delegate as? AppDelegate)?.openPaletteFromBar()
         case .clipboard: (NSApp.delegate as? AppDelegate)?.openPaletteFromBar(query: "clip ")
-        case .clock: openURL("x-apple.systempreferences:com.apple.Date-Time-Settings.extension")
+        case .mic: AudioMixer.shared.toggleMic()
         case .wifi: openURL("x-apple.systempreferences:com.apple.wifi-settings-extension")
         case .bluetooth: openURL("x-apple.systempreferences:com.apple.BluetoothSettings")
         case .battery: openURL("x-apple.systempreferences:com.apple.Battery-Settings.extension")
@@ -374,6 +383,15 @@ final class TopBarController {
         case .cc: openURL("x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")
         default: TopBarPanel.shared.toggle(module, anchor: anchor)
         }
+    }
+
+    /// Presses a pinned app's own menu bar icon so its menu opens.
+    func pressExtra(of pid: pid_t) {
+        let el = AXUIElementCreateApplication(pid)
+        var bar: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, "AXExtrasMenuBar" as CFString, &bar) == .success, let bar, CFGetTypeID(bar) == AXUIElementGetTypeID(),
+              let item = AXMenus.children(bar as! AXUIElement).first else { return }
+        AXUIElementPerformAction(item, kAXPressAction as CFString)
     }
 
     private func openURL(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
@@ -541,8 +559,19 @@ struct TopBarView: View {
     }
 
     private var right: some View {
-        HStack(spacing: 0) {
-            ForEach(prefs.topBarModules.compactMap(TopBarModule.init(rawValue:))) { m in
+        let modules = prefs.topBarProfiles[model.bundleID] ?? prefs.topBarModules
+        return HStack(spacing: 0) {
+            if AudioMixer.shared.micMuted && !modules.contains(TopBarModule.mic.rawValue) {
+                Image(systemName: "mic.slash.fill").font(.system(size: 11.5)).padding(.horizontal, 6).help("Microphone muted")
+            }
+            ForEach(prefs.topBarPinned, id: \.self) { bundle in
+                if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
+                    BarButton(label: app.localizedName ?? bundle, toScreen: toScreen, action: { _ in TopBarController.shared.pressExtra(of: app.processIdentifier) }) {
+                        Image(nsImage: app.icon ?? NSImage()).resizable().frame(width: 15, height: 15).saturation(0).opacity(0.9)
+                    }
+                }
+            }
+            ForEach(modules.compactMap(TopBarModule.init(rawValue:))) { m in
                 BarButton(label: m.title, toScreen: toScreen, action: { TopBarController.shared.tap(m, anchor: $0) }) { ModuleLabel(module: m, model: model) }
             }
         }
@@ -600,6 +629,8 @@ struct ModuleLabel: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(clock(timer.remaining(at: ctx.date))).font(.system(size: 12)).monospacedDigit() }
         case .awake:
             Image(systemName: model.awakeOn ? "cup.and.saucer.fill" : "cup.and.saucer").font(.system(size: 12.5))
+        case .mic:
+            MicGlyph()
         default:
             Image(systemName: module.symbol).font(.system(size: 12.5))
         }
@@ -608,6 +639,11 @@ struct ModuleLabel: View {
     static func rate(_ bps: Double) -> String {
         bps > 1_000_000 ? String(format: "%.1f MB/s", bps / 1_000_000) : bps > 1000 ? String(format: "%.0f KB/s", bps / 1000) : "0 KB/s"
     }
+}
+
+struct MicGlyph: View {
+    @ObservedObject private var mixer = AudioMixer.shared
+    var body: some View { Image(systemName: mixer.micMuted ? "mic.slash.fill" : "mic").font(.system(size: 12.5)) }
 }
 
 struct BatteryGlyph: View {
@@ -673,8 +709,6 @@ struct TopBarPanelContent: View {
     let module: TopBarModule
     @ObservedObject var model: TopBarModel
     let onClose: () -> Void
-    @State private var volume = HUDService.shared.volume() ?? 0.5
-    @State private var brightness = HUDService.shared.brightness() ?? 0.5
     @State private var extras: [(name: String, pid: pid_t, element: AXUIElement)] = []
 
     var body: some View {
@@ -683,7 +717,7 @@ struct TopBarPanelContent: View {
             content
         }
         .padding(10)
-        .frame(width: 280, alignment: .leading)
+        .frame(width: module == .sound || module == .clock ? 320 : 280, alignment: .leading)
         .cortexGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), darken: 0.12)
         .glassRim(cornerRadius: 18)
         .padding(1)
@@ -691,12 +725,12 @@ struct TopBarPanelContent: View {
 
     @ViewBuilder private var content: some View {
         switch module {
-        case .sound:
-            slider("speaker.wave.2", $volume) { HUDService.shared.setVolume($0) }
-            row("Sound Settings…", "gear") { open("x-apple.systempreferences:com.apple.Sound-Settings.extension") }
-        case .display:
-            slider("sun.max", $brightness) { HUDService.shared.setBrightness($0) }
-            row("Displays Settings…", "gear") { open("x-apple.systempreferences:com.apple.Displays-Settings.extension") }
+        case .sound: SoundPanel()
+        case .display: DisplayPanel()
+        case .vpn: VPNPanel()
+        case .health: BatteryHealthPanel()
+        case .notes: NotePanel()
+        case .clock: CalendarPeek(onClose: onClose)
         case .music:
             if let b = TopBarController.shared.bridge { TopBarNowPlaying(bridge: b) } else { Text("Nothing playing").font(.system(size: 12)) }
         case .stats:
@@ -730,6 +764,14 @@ struct TopBarPanelContent: View {
                         if let icon = NSRunningApplication(processIdentifier: e.pid)?.icon { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
                         Text(e.name).font(.system(size: 12.5)).lineLimit(1)
                         Spacer()
+                        let bundle = NSRunningApplication(processIdentifier: e.pid)?.bundleIdentifier ?? ""
+                        let pinned = Prefs.shared.topBarPinned.contains(bundle)
+                        Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .onTapGesture {
+                                if pinned { Prefs.shared.topBarPinned.removeAll { $0 == bundle } } else if !bundle.isEmpty { Prefs.shared.topBarPinned.append(bundle) }
+                                onClose()
+                            }
+                            .help(pinned ? "Unpin from the bar" : "Pin to the bar")
                     }
                     .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
                 }

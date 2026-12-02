@@ -508,6 +508,16 @@ struct AppearancePane: View {
     @ObservedObject var prefs: Prefs
     var body: some View {
         Form {
+            Section("Theme") {
+                Picker("Glass", selection: $prefs.theme) {
+                    Text("Graphite").tag("graphite")
+                    Text("Frost").tag("frost")
+                    Text("Ink").tag("ink")
+                }
+                .pickerStyle(.segmented)
+                Text("Shared by ⌘K, the Dock, the Island, widgets, the Launcher and the Top Bar panels. Open ones update as they redraw.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section("Palette glass") {
                 LabeledContent("Darkness") {
                     HStack {
@@ -905,13 +915,31 @@ struct LauncherPane: View {
 }
 
 
-/// Which modules sit on the right of the Top Bar, and in what order.
+/// Which modules sit on the right of the Top Bar, and in what order: for every app, or a profile that takes
+/// over while one app is in front (coding tools with CPU and network, Music with now playing…).
 struct TopBarModulesEditor: View {
     @ObservedObject var prefs: Prefs
+    @State private var target = ""     // "" = every app; else a bundle id
+
+    private var list: [String] {
+        get { target.isEmpty ? prefs.topBarModules : (prefs.topBarProfiles[target] ?? prefs.topBarModules) }
+    }
+    private func set(_ new: [String]) {
+        if target.isEmpty { prefs.topBarModules = new } else { prefs.topBarProfiles[target] = new }
+    }
+    private var apps: [(String, String)] {
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { a in a.bundleIdentifier.map { ($0, a.localizedName ?? $0) } }
+        let saved = prefs.topBarProfiles.keys.filter { k in !running.contains { $0.0 == k } }.map { ($0, $0) }
+        return (running + saved).sorted { $0.1 < $1.1 }
+    }
 
     var body: some View {
-        let on = prefs.topBarModules
+        let on = list
         VStack(alignment: .leading, spacing: 4) {
+            Picker("Modules for", selection: $target) {
+                Text("Every app").tag("")
+                ForEach(apps, id: \.0) { id, name in Text(prefs.topBarProfiles[id] != nil ? "\(name) (own set)" : name).tag(id) }
+            }
             ForEach(Array(on.enumerated()), id: \.element) { i, id in
                 if let m = TopBarModule(rawValue: id) {
                     HStack {
@@ -920,26 +948,36 @@ struct TopBarModulesEditor: View {
                         Spacer()
                         Button { move(i, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(i == 0).help("Move left")
                         Button { move(i, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).disabled(i == on.count - 1).help("Move right")
-                        Button { prefs.topBarModules.remove(at: i) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Remove")
+                        Button { var l = on; l.remove(at: i); set(l) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Remove")
                     }
                 }
             }
             let off = TopBarModule.allCases.filter { !on.contains($0.rawValue) }
-            if !off.isEmpty {
-                Menu("Add a module") {
-                    ForEach(off) { m in Button { prefs.topBarModules.insert(m.rawValue, at: max(0, prefs.topBarModules.count - 1)) } label: { Label(m.title, systemImage: m.symbol) } }
+            HStack {
+                if !off.isEmpty {
+                    Menu("Add a module") {
+                        ForEach(off) { m in Button { var l = on; l.insert(m.rawValue, at: max(0, l.count - 1)); set(l) } label: { Label(m.title, systemImage: m.symbol) } }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
+                if target.isEmpty {
+                    Button("Reset") { prefs.topBarModules = TopBarModule.standard.map(\.rawValue) }
+                } else if prefs.topBarProfiles[target] != nil {
+                    Button("Use the default set for this app") { prefs.topBarProfiles[target] = nil }
+                }
             }
-            Button("Reset modules") { prefs.topBarModules = TopBarModule.standard.map(\.rawValue) }.buttonStyle(.link)
+            if !prefs.topBarPinned.isEmpty {
+                Text("Pinned app icons: " + prefs.topBarPinned.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                Button("Unpin all") { prefs.topBarPinned = [] }.buttonStyle(.link)
+            }
         }
     }
 
     private func move(_ i: Int, _ d: Int) {
-        var list = prefs.topBarModules
+        var l = list
         let j = i + d
-        guard list.indices.contains(j) else { return }
-        list.swapAt(i, j)
-        prefs.topBarModules = list
+        guard l.indices.contains(j) else { return }
+        l.swapAt(i, j)
+        set(l)
     }
 }

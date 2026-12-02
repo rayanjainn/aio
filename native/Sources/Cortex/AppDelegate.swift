@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Prefs.shared.flush()
+        AudioMixer.shared.stopAll()
         HyperKey.stop()
         nowPlaying.stop()
         engineProcess.stop()
@@ -184,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "act": ActOnThis.captureSelection { [weak self] _ in self?.palette?.show(query: "ai ") }
         case "clip.plain": ActOnThis.pastePlain()
         case "dictate": ActOnThis.dictate()
+        case "mic": AudioMixer.shared.toggleMic()
         case "app.diagnostics": showDiagnostics()
         case "app.diagnostics.export": exportDiagnostics()
         case "app.timeline": showTimeline()

@@ -16,6 +16,7 @@ enum ShortcutTable {
         Entry(id: "launcher", label: "Open the app launcher (full screen)", group: "General", accel: "Control+Alt+KeyL"),
         Entry(id: "music", label: "Full-screen music player", group: "General", accel: "Control+Alt+KeyP"),
         Entry(id: "dictate", label: "Start dictation in the front app", group: "General", accel: "Control+Alt+KeyM"),
+        Entry(id: "mic", label: "Mute / unmute the microphone in every app", group: "General", accel: "Control+Alt+Shift+KeyM"),
         Entry(id: "window.left", label: "Left Half", group: "Windows", accel: "Control+Alt+ArrowLeft"),
         Entry(id: "window.right", label: "Right Half", group: "Windows", accel: "Control+Alt+ArrowRight"),
         Entry(id: "window.top", label: "Top Half", group: "Windows", accel: "Control+Alt+ArrowUp"),

@@ -38,6 +38,15 @@ struct DockRootView: View {
         .cortexGlass(in: RoundedRectangle(cornerRadius: model.iconSize * CGFloat(Prefs.shared.dockRoundness), style: .continuous), darken: model.darken)
         .glassRim(cornerRadius: model.iconSize * CGFloat(Prefs.shared.dockRoundness), strength: 0.8)
         .contextMenu { barMenu }
+        // Widgets dragged in from the gallery.
+        .dropDestination(for: String.self) { items, _ in
+            var added = false
+            for raw in items where raw.hasPrefix("aio.widget:") {
+                let id = String(raw.dropFirst("aio.widget:".count))
+                if !model.hasWidget(id) { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.addWidget(id) }; added = true }
+            }
+            return added
+        }
     }
 
     @ViewBuilder private var barMenu: some View {
@@ -49,6 +58,7 @@ struct DockRootView: View {
             }
         }
         Toggle("Group running apps", isOn: Binding(get: { Prefs.shared.dockGroupRunning }, set: { Prefs.shared.dockGroupRunning = $0 }))
+        Button("Widget Gallery…") { DockWidgetGallery.shared.show(model: model) }
         Menu("Add widget") {
             ForEach(DockWidgetKind.all) { k in
                 Button(k.title) { if model.hasWidget(k.id) { model.removeWidget(k.id) } else { model.addWidget(k.id) } }
@@ -301,5 +311,63 @@ struct DockResizeHandle: View {
     /// Pure mapping (tested): half a point of icon per point dragged, clamped to 28…96, whole points.
     static func size(from base: CGFloat, drag: CGFloat) -> CGFloat {
         (min(96, max(28, base + drag * 0.5))).rounded()
+    }
+}
+
+
+/// Every Dock widget, live: drag one onto the Dock (or click it) to add it; drag a widget off the Dock to remove it.
+@MainActor
+final class DockWidgetGallery {
+    static let shared = DockWidgetGallery()
+    private var window: NSPanel?
+
+    func show(model: DockModel) {
+        let w = window ?? {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360), styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.titlebarAppearsTransparent = true
+            p.title = "Dock Widgets"
+            p.isFloatingPanel = true
+            p.isReleasedWhenClosed = false
+            p.isMovableByWindowBackground = true
+            window = p
+            return p
+        }()
+        let host = NSHostingView(rootView: DockWidgetGalleryView(model: model))
+        w.contentView = host
+        w.center()
+        w.orderFrontRegardless()
+    }
+}
+
+struct DockWidgetGalleryView: View {
+    @ObservedObject var model: DockModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Drag a widget onto the Dock, or click to add or remove it. Drag one off the Dock to remove it.")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
+                    ForEach(DockWidgetKind.all) { k in
+                        let on = model.hasWidget(k.id)
+                        VStack(spacing: 8) {
+                            DockWidgetTile(kind: k.id, size: 44, compact: k.span <= 1.3, model: model)
+                                .frame(width: min(140, 44 * k.span), height: 44)
+                                .allowsHitTesting(false)
+                            Label(k.title, systemImage: on ? "checkmark.circle.fill" : k.symbol).font(.system(size: 11.5, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity).padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(on ? 0.12 : 0.05)))
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation(.spring(response: 0.35)) { if on { model.removeWidget(k.id) } else { model.addWidget(k.id) } } }
+                        .onDrag { NSItemProvider(object: ("aio.widget:" + k.id) as NSString) }
+                        .accessibilityLabel(k.title + (on ? ", in the Dock" : ""))
+                        .accessibilityAddTraits(.isButton)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 18)
+        .frame(minWidth: 520, minHeight: 320)
     }
 }
