@@ -256,6 +256,17 @@ struct NotesWidget: View {
             .font(.system(size: 13))
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
+            .overlay(alignment: .topLeading) {
+                if config.text.isEmpty {
+                    // An empty note used to be a blank glass square with no hint that it was a note at all.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Note", systemImage: "square.and.pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        Text("Click to write…").font(.system(size: 13)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.top, 2).padding(.leading, 5)
+                    .allowsHitTesting(false)
+                }
+            }
     }
 }
 

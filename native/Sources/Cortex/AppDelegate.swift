@@ -175,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "music": musicPlayer.toggle()
         case "music.open": musicPlayer.show()
         case "music.close": musicPlayer.hide()
-        case "act": ActOnThis.captureSelection { [weak self] in self?.palette?.show(query: "ai ") }
+        case "act": ActOnThis.captureSelection { [weak self] _ in self?.palette?.show(query: "ai ") }
         case "clip.plain": ActOnThis.pastePlain()
         case "dictate": ActOnThis.dictate()
         case "app.diagnostics": showDiagnostics()
