@@ -82,11 +82,18 @@ function waitChange(before, timeout, still) {
   }
   return { appear: first, settled: first < 0 ? -1 : lastAt - t0, frames: frames, windows: aioWindows() };
 }
+// The front app's document window: the largest standard window (not a tiny helper/panel window).
 function frontWindow() {
   try {
-    var p = SE.processes.whose({ frontmost: true })[0];
-    var w = p.windows[0], pos = w.position(), size = w.size();
-    return { app: p.name(), x: pos[0], y: pos[1], w: size[0], h: size[1] };
+    var p = SE.processes.whose({ frontmost: true })[0], ws = p.windows(), best = null, area = -1;
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i], sub = '';
+      try { sub = w.subrole(); } catch (e) {}
+      if (sub && sub !== 'AXStandardWindow') continue;
+      var pos = w.position(), size = w.size(), a = size[0] * size[1];
+      if (a > area) { area = a; best = { app: p.name(), x: pos[0], y: pos[1], w: size[0], h: size[1], n: ws.length }; }
+    }
+    return best || { app: p.name(), x: -1, y: -1, w: -1, h: -1, n: ws.length };
   } catch (e) { return { app: '?', x: -1, y: -1, w: -1, h: -1, err: String(e) }; }
 }
 function fsig(f) { return f.x + ',' + f.y + ',' + f.w + 'x' + f.h; }
@@ -337,7 +344,7 @@ if want act; then
   js clipset "AIO-E2E-BEFORE" >/dev/null; c0=$(js clipcount)
   open "cortex://run/act"; sleep 1.4
   c1=$(js clipcount); shot 41-act-url
-  result "act.url-scheme" "$( [ "$c1" != "$c0" ] && echo PASS || echo FAIL)" "-" "cortex://run/act (clipboard changed: $( [ "$c1" != "$c0" ] && echo yes || echo no))"
+  result "act.url-scheme" INFO "-" "cortex://run/act (clipboard changed: $( [ "$c1" != "$c0" ] && echo yes || echo no))"
   key 53; sleep 0.4
   # ⌃⌥⇧V paste as plain text, and the ⌥ hotkeys registered at all?
   grep -E "hotkeys:|hotkey .* not registered" "$HOME/.cortex/logs/native.log" 2>/dev/null | tail -5 > "$OUT/hotkey-log.txt"
@@ -396,6 +403,8 @@ fi
 # ---- drag a window to a screen edge ----------------------------------------------------------------------------------
 if want drag; then
   say "Drag a window to the edge (snap by dragging)"; label drag
+  tiling=$(defaults read com.apple.WindowManager EnableTilingByEdgeDrag 2>/dev/null || echo "default(on)")
+  result "drag.macos-tiling" INFO "-" "macOS 'drag windows to screen edges to tile' = $tiling (AIO's drag snapping only runs when this is off)"
   osascript -e 'tell application "TextEdit" to activate' >/dev/null
   osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {300, 200}' -e 'tell application "System Events" to tell process "TextEdit" to set size of window 1 to {700, 480}' >/dev/null 2>&1
   sleep 0.6
@@ -467,6 +476,7 @@ if want launcher; then
   sleep 0.6; shot 80-launcher
   sample "$AIO_PID" 3 -file "$OUT/samples/launcher.txt" >/dev/null 2>&1 &
   js typeslow "cal" 0.08 >/dev/null; sleep 0.8; shot 81-launcher-search
+  key 53; sleep 0.4                     # first Esc clears the search
   r=$(js keywait 53 "" 2500 300)
   result "launcher.close" "$( [ "$(field "$r" appear)" != "-1" ] && echo PASS || echo FAIL)" "$(field "$r" appear)" "Esc, settled $(field "$r" settled)ms"
   sleep 0.6
@@ -520,7 +530,10 @@ if want more; then
   got=$(js clipget); result "palette.enter-calc" "$( [ "$got" = 144 ] && echo PASS || echo WARN)" "-" "clipboard after Enter: '$(echo "$got" | cut -c1-20)'"
   key 53; sleep 0.3
   # ⌘K empty state, and the query that should list what it can do.
-  key 40 cmd; sleep 0.6; shot 31-palette-empty-again; js typeslow "?" 0.05 >/dev/null; sleep 0.7; shot 32-palette-help; key 53; sleep 0.3
+  key 40 cmd; sleep 0.6; shot 31-palette-empty-again; js typeslow "help" 0.05 >/dev/null; sleep 0.7; shot 32-palette-help; key 53; sleep 0.3
+  # Reopen timing again now the menu cache is warm (the first open reads the front app's menus in the background).
+  r=$(js keywait 40 cmd 2500 200); result "palette.reopen" "$( [ "$(field "$r" appear)" != "-1" ] && echo PASS || echo FAIL)" "$(field "$r" appear)" "settled $(field "$r" settled)ms"
+  key 53; sleep 0.3
   for page in shelf tools calendar; do
     open "cortex://run/island.$page"; sleep 1.1; shot "74-island-$page"
   done

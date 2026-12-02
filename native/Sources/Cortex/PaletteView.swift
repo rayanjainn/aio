@@ -72,15 +72,20 @@ struct PaletteView: View {
     @State private var appeared = false
     @Namespace private var selectionNS
 
-    static let width: CGFloat = 740
+    /// Settings → ⌘K → Width.
+    static var width: CGFloat { CGFloat(min(max(Prefs.shared.paletteWidth, 560), 1100)) }
 
     private var placeholder: String {
-        model.chat != nil ? "Ask a follow-up…" : "Search apps, files, commands…"
+        model.chat != nil ? "Ask a follow-up…" : "Search, calculate, ask AI…  (help shows everything)"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             searchBar
+            if model.showsChips {
+                CapabilityChips { c in model.query = c.insert }
+                    .transition(.opacity)
+            }
             if model.showsApps {
                 Divider().opacity(0.35)
                 RunningAppsStrip(apps: model.runningApps) { i in

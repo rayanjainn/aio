@@ -97,6 +97,12 @@ final class PaletteController {
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             DispatchQueue.main.async { self?.hide() }
         }
+        // Width / height settings apply live.
+        Prefs.shared.$paletteWidth.combineLatest(Prefs.shared.$paletteRows, Prefs.shared.$paletteChips)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _, _ in self?.resize(recenter: true) }
+            .store(in: &cancellables)
         // Grow / shrink with the number of results, keeping the top edge fixed.
         model.$rows.combineLatest(model.$message, model.$chat)
             .receive(on: DispatchQueue.main)
@@ -107,13 +113,16 @@ final class PaletteController {
 
     private func currentHeight() -> CGFloat { model.totalHeight }
 
-    private func resize() {
+    private func resize(recenter: Bool = false) {
         guard let panel, panel.isVisible else { return }
         let h = currentHeight()
         var frame = panel.frame
-        let top = frame.maxY
+        let top = frame.maxY, mid = frame.midX
+        let widthChanged = abs(frame.width - PaletteView.width) > 0.5
+        guard abs(frame.height - h) > 0.5 || widthChanged else { return }
         frame.size = NSSize(width: PaletteView.width, height: h)
         frame.origin.y = top - h
+        if recenter || widthChanged { frame.origin.x = mid - PaletteView.width / 2 }
         panel.setFrame(frame, display: true)
     }
 

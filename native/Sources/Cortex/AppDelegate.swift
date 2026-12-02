@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dockModel: { [weak self] in self?.dock?.model },
             engine: engine))
         setUpStatusItem()
+        MenuBarStyler.shared.start()
         if !Prefs.shared.onboardingDone { onboarding.show() }
         checkForUpdatesQuietly()
         if !WindowManager.isTrusted {
@@ -124,8 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     Log.info("Accessibility granted — starting media keys and window features")
                     if Prefs.shared.islandHUD { HUDService.shared.captureKeys() }
+                    WindowSnapDrag.shared.start()
                 }
             }
+        } else {
+            WindowSnapDrag.shared.start()
         }
         GitHubService.shared.start()
         AppRecency.shared.start()
@@ -155,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Prefs.shared.flush()
         HyperKey.stop()
         nowPlaying.stop()
         engineProcess.stop()

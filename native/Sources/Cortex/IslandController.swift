@@ -289,7 +289,7 @@ final class IslandController {
             }
         }
         hoverWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.shared.islandHoverDelay : 0.3), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.shared.islandHoverDelay : 0.22), execute: work)
     }
 
     private func swipe(_ dir: Int) {
@@ -364,7 +364,7 @@ final class IslandController {
                 if t == .zero { self.panel?.orderOut(nil) } else { self.place(t) }
             }
             shrinkWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
         }
     }
 

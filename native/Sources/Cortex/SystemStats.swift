@@ -28,17 +28,29 @@ final class SystemStats: ObservableObject {
 
     func unwatch() {
         watchers = max(0, watchers - 1)
-        if watchers == 0 { timer?.invalidate(); timer = nil; previous = nil }
+        if watchers == 0 { timer?.invalidate(); timer = nil; queue.async { [weak self] in self?.previous = nil } }
     }
 
+    private let queue = DispatchQueue(label: "aio.stats", qos: .utility)
+
+    /// Reads off the main thread (the disk query alone takes tens of ms) and publishes only real changes, so the
+    /// Dock and widgets don't redraw for nothing.
     private func sample() {
-        if let c = readCPU() { cpu = c }
-        if let m = readMemory() { memoryUsed = m }
-        // Free disk space is slow to ask for (tens of ms): once a minute is plenty.
         diskTicks += 1
-        if diskTicks % 30 == 1, let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]) {
-            diskFree = Double(values.volumeAvailableCapacityForImportantUsage ?? 0)
-            diskTotal = Double(values.volumeTotalCapacity ?? 0)
+        let wantDisk = diskTicks % 30 == 1
+        queue.async { [weak self] in
+            guard let self else { return }
+            let c = self.readCPU(), m = self.readMemory()
+            var disk: (Double, Double)?
+            // Free disk space is slow to ask for: once a minute is plenty.
+            if wantDisk, let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]) {
+                disk = (Double(v.volumeAvailableCapacityForImportantUsage ?? 0), Double(v.volumeTotalCapacity ?? 0))
+            }
+            DispatchQueue.main.async {
+                if let c, abs(c - self.cpu) >= 0.005 { self.cpu = c }
+                if let m, abs(m - self.memoryUsed) >= 4_000_000 { self.memoryUsed = m }
+                if let disk { self.diskFree = disk.0; self.diskTotal = disk.1 }
+            }
         }
     }
 

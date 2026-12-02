@@ -321,7 +321,7 @@ private struct BatteryDockWidget: View {
     }
 }
 
-/// LaunchMe-style weather tile: "Day · Clear" and the temperature over a horizon with the sun (or moon) rising.
+/// Weather tile: the condition as a monochrome symbol, the temperature, and the summary with today's high/low.
 private struct WeatherDockWidget: View {
     @ObservedObject private var service = WeatherService.shared
     let size: CGFloat
@@ -330,38 +330,35 @@ private struct WeatherDockWidget: View {
     var body: some View {
         Group {
             if let w = service.weather {
-                ZStack(alignment: .bottom) {
-                    // Horizon glow: warm by day, cool by night.
-                    Circle()
-                        .fill(RadialGradient(colors: w.isDay ? [Color(red: 1, green: 0.45, blue: 0.2), Color(red: 1, green: 0.3, blue: 0.2).opacity(0)]
-                                                          : [Color(red: 0.55, green: 0.65, blue: 1), Color(red: 0.4, green: 0.5, blue: 1).opacity(0)],
-                                             center: .center, startRadius: 0, endRadius: size * 0.45))
-                        .frame(width: size * 0.9, height: size * 0.9)
-                        .offset(y: size * 0.55)
-                    Circle().fill(w.isDay ? Color(red: 1, green: 0.42, blue: 0.18) : Color(white: 0.92))
-                        .frame(width: size * 0.32, height: size * 0.32)
-                        .offset(y: size * 0.22)
-                    HStack(alignment: .top) {
-                        if !compact {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(w.isDay ? "Day" : "Night").font(.system(size: size * 0.2, weight: .semibold))
-                                Text(w.summary).font(.system(size: size * 0.15)).foregroundStyle(.primary.opacity(0.65)).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 2)
-                        Text("\(Int(w.temperature.rounded()))°").font(.system(size: size * 0.3, weight: .semibold, design: .rounded))
+                let temp = "\(Int(w.temperature.rounded()))°"
+                if compact {
+                    VStack(spacing: size * 0.02) {
+                        Image(systemName: w.symbol).symbolRenderingMode(.hierarchical)
+                            .font(.system(size: size * 0.3, weight: .medium))
+                        Text(temp).font(.system(size: size * 0.24, weight: .semibold, design: .rounded)).monospacedDigit()
                     }
-                    .padding(.horizontal, size * 0.12)
-                    .padding(.top, size * 0.1)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    HStack(spacing: size * 0.12) {
+                        Image(systemName: w.symbol).symbolRenderingMode(.hierarchical)
+                            .font(.system(size: size * 0.4, weight: .medium))
+                            .frame(width: size * 0.5)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(temp).font(.system(size: size * 0.32, weight: .semibold, design: .rounded)).monospacedDigit()
+                            Text(w.summary).font(.system(size: size * 0.15, weight: .medium)).foregroundStyle(.primary.opacity(0.7))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                            Text("H \(Int(w.high.rounded()))°  L \(Int(w.low.rounded()))°").font(.system(size: size * 0.13)).monospacedDigit()
+                                .foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, size * 0.14)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .help("\(w.place): \(Int(w.temperature.rounded()))°, \(w.summary), H \(Int(w.high.rounded()))° L \(Int(w.low.rounded()))°")
             } else {
-                Image(systemName: "cloud.sun").font(.system(size: size * 0.34)).foregroundStyle(.primary.opacity(0.6))
+                Image(systemName: "cloud.sun").symbolRenderingMode(.hierarchical).font(.system(size: size * 0.34)).foregroundStyle(.primary.opacity(0.6))
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .help(service.weather.map { "\($0.place): \(Int($0.temperature.rounded()))°, \($0.summary), H \(Int($0.high.rounded()))° L \(Int($0.low.rounded()))°" } ?? "Weather")
         .onAppear { service.watch() }
         .onDisappear { service.unwatch() }
     }

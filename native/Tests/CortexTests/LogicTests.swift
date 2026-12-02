@@ -101,6 +101,51 @@ final class WindowGeometryTests: XCTestCase {
         XCTAssertEqual(WindowManager.rect(for: "almostMax", in: area, current: current)?.width ?? 0, 1440, accuracy: 0.001)
         XCTAssertNil(WindowManager.rect(for: "bogus", in: area, current: current))
     }
+
+    func testPressingAHalfAgainCycles() {
+        XCTAssertEqual(WindowManager.cycleFraction(0), 0.5)
+        XCTAssertEqual(WindowManager.cycleFraction(1), 2.0 / 3.0, accuracy: 0.0001)
+        XCTAssertEqual(WindowManager.cycleFraction(2), 1.0 / 3.0, accuracy: 0.0001)
+        XCTAssertEqual(WindowManager.cycleFraction(3), 0.5)
+        let twoThirdsRight = WindowManager.rect(for: "right", in: area, current: current, fraction: 2.0 / 3.0)!
+        XCTAssertEqual(twoThirdsRight.maxX, area.maxX, accuracy: 0.001)
+        XCTAssertEqual(twoThirdsRight.width, 1600 * 2.0 / 3.0, accuracy: 0.001)
+        let thirdBottom = WindowManager.rect(for: "bottom", in: area, current: current, fraction: 1.0 / 3.0)!
+        XCTAssertEqual(thirdBottom.maxY, area.maxY, accuracy: 0.001)
+    }
+
+    func testDragZones() {
+        let screens = [(frame: CGRect(x: 0, y: 0, width: 1600, height: 1000), visible: CGRect(x: 0, y: 25, width: 1600, height: 975))]
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 0, y: 500), screens: screens), "left")
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 1599, y: 500), screens: screens), "right")
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 800, y: 0), screens: screens), "max")
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 0, y: 40), screens: screens), "topLeft")
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 1599, y: 990), screens: screens), "bottomRight")
+        XCTAssertEqual(WindowSnapDrag.zone(for: CGPoint(x: 20, y: 0), screens: screens), "topLeft")
+        XCTAssertNil(WindowSnapDrag.zone(for: CGPoint(x: 800, y: 500), screens: screens))
+        XCTAssertNil(WindowSnapDrag.zone(for: CGPoint(x: 800, y: 999), screens: screens))
+    }
+}
+
+final class DockResizeTests: XCTestCase {
+    func testDragMapsToClampedSize() {
+        XCTAssertEqual(DockResizeHandle.size(from: 44, drag: 0), 44)
+        XCTAssertEqual(DockResizeHandle.size(from: 44, drag: 40), 64)
+        XCTAssertEqual(DockResizeHandle.size(from: 44, drag: -100), 28)
+        XCTAssertEqual(DockResizeHandle.size(from: 80, drag: 200), 96)
+    }
+}
+
+final class ClockFormatTests: XCTestCase {
+    func testMinutesAndHours() {
+        XCTAssertEqual(clock(0), "0:00")
+        XCTAssertEqual(clock(187), "3:07")
+        XCTAssertEqual(clock(3599), "59:59")
+        XCTAssertEqual(clock(5521), "1:32:01")
+        XCTAssertEqual(clock(11523), "3:12:03")
+        XCTAssertEqual(clock(-5), "0:00")
+        XCTAssertEqual(clock(.nan), "0:00")
+    }
 }
 
 final class UpdateTests: XCTestCase {

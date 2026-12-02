@@ -345,7 +345,7 @@ struct DockPane: View {
                 Toggle("Magnify icons under the pointer", isOn: $prefs.dockMagnify)
                 LabeledContent("Icon size") {
                     HStack {
-                        Slider(value: $prefs.dockIconSize, in: 36...80, step: 2).frame(width: 220)
+                        Slider(value: $prefs.dockIconSize, in: 28...96, step: 2).frame(width: 220)
                         Text("\(Int(prefs.dockIconSize)) pt").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
@@ -500,6 +500,54 @@ struct AppearancePane: View {
                     }
                 }
                 Text("Lower is clearer Liquid Glass; higher is easier to read over busy windows.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("⌘K size") {
+                LabeledContent("Width") {
+                    HStack {
+                        Slider(value: $prefs.paletteWidth, in: 560...1100, step: 10).frame(width: 220)
+                        Text("\(Int(prefs.paletteWidth)) pt").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Height") {
+                    HStack {
+                        Slider(value: $prefs.paletteRows, in: 4...14, step: 1).frame(width: 220)
+                        Text("\(Int(prefs.paletteRows)) rows").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                Toggle("Show what ⌘K can do (AI, GitHub, Clipboard…) under the search field", isOn: $prefs.paletteChips)
+                Button("Reset size") { prefs.paletteWidth = 740; prefs.paletteRows = 8 }
+                Text("Open ⌘K while you drag to see it change. Type  help  in ⌘K for the full list of commands.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Menu bar") {
+                Picker("Style", selection: $prefs.menuBarStyle) {
+                    Text("macOS default").tag("off")
+                    Text("Black (blends with the notch)").tag("black")
+                    Text("Smoked glass").tag("smoke")
+                    Text("Fade").tag("fade")
+                }
+                Text("Draws behind the menu bar, so every menu and icon works as before. With \u{201C}Reduce transparency\u{201D} on, macOS draws the menu bar solid and the style can\u{2019}t show through. macOS still picks the text colour from your wallpaper, so Black and Smoked read best in Dark mode.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Window snapping") {
+                Toggle("Animate snapping", isOn: $prefs.windowAnimate)
+                Toggle("Snap by dragging a window to a screen edge or corner", isOn: $prefs.windowDragSnap)
+                if prefs.windowDragSnap && WindowSnapDrag.systemTilingOn {
+                    HStack {
+                        Text("macOS is tiling dragged windows itself, so AIO stays out of the way. To use AIO's (corners, gaps, glass preview), turn off \u{201C}Drag windows to screen edges to tile\u{201D}.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button("Open Desktop & Dock") {
+                            if let u = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") { NSWorkspace.shared.open(u) }
+                        }
+                    }
+                }
+                LabeledContent("Gap between windows") {
+                    HStack {
+                        Slider(value: $prefs.windowGap, in: 0...24, step: 2).frame(width: 220)
+                        Text("\(Int(prefs.windowGap)) pt").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                Text("Press a half shortcut again (⌃⌥← twice) to cycle ½ → ⅔ → ⅓. Drag to the top edge to maximise, to a side for halves, into a corner for quarters.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
     }

@@ -62,6 +62,13 @@ final class Prefs: ObservableObject {
     @Published var islandHoverExpand = true { didSet { save() } }
     @Published var paletteDarken = 0.42 { didSet { save() } }
     @Published var onboardingDone = false { didSet { save() } }
+    @Published var paletteWidth: Double = 740 { didSet { save() } }
+    @Published var paletteRows: Double = 8 { didSet { save() } }
+    @Published var paletteChips: Bool = true { didSet { save() } }
+    @Published var windowAnimate: Bool = true { didSet { save() } }
+    @Published var windowDragSnap: Bool = true { didSet { save() } }
+    @Published var windowGap: Double = 0 { didSet { save() } }
+    @Published var menuBarStyle: String = "off" { didSet { save() } }
 
     private var loading = true
 
@@ -77,6 +84,7 @@ final class Prefs: ObservableObject {
         var dockProfileExternal: String?, dockProfileBuiltIn: String?, dockMenuBar: Bool?, shelfRules: String?, islandMeetingLead: Double?
         var launcherIconSize: Double?, launcherShowTitles: Bool?, launcherWidgets: Bool?, launcherHotCorner: String?, launcherWallpaper: String?, launcherDim: Double?, musicPlayerStyle: String?, dockGroupRunning: Bool?, musicPlayerLyrics: Bool?, dockWidgetTheme: String?, autoUpdate: Bool?
         var launcherWidgetLayout: LauncherWidgetLayout?
+        var paletteWidth: Double?, paletteRows: Double?, paletteChips: Bool?, windowAnimate: Bool?, windowDragSnap: Bool?, windowGap: Double?, menuBarStyle: String?
     }
 
     private static var url: URL {
@@ -139,12 +147,39 @@ final class Prefs: ObservableObject {
             islandHoverExpand = s.islandHoverExpand ?? true
             paletteDarken = s.paletteDarken ?? 0.42
             onboardingDone = s.onboardingDone ?? false
+            paletteWidth = s.paletteWidth ?? 740
+            paletteRows = s.paletteRows ?? 8
+            paletteChips = s.paletteChips ?? true
+            windowAnimate = s.windowAnimate ?? true
+            windowDragSnap = s.windowDragSnap ?? true
+            windowGap = s.windowGap ?? 0
+            menuBarStyle = s.menuBarStyle ?? "off"
         }
         loading = false
     }
 
+    private var pendingSave: DispatchWorkItem?
+
+    /// Writes are coalesced: a slider drag changes a value dozens of times a second, and writing the file on the
+    /// main thread each time made dragging stutter.
     private func save() {
         guard !loading else { return }
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.writeNow() }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    /// Flushes a pending write (call on quit).
+    func flush() {
+        guard let pendingSave else { return }
+        pendingSave.cancel()
+        self.pendingSave = nil
+        writeNow(sync: true)
+    }
+
+    private func writeNow(sync: Bool = false) {
+        pendingSave = nil
         let s = Stored(dockEnabled: dockEnabled, dockIconSize: dockIconSize, dockMagnify: dockMagnify,
                        dockEdge: dockEdge, dockAutohide: dockAutohide, dockDarken: dockDarken, dockShowTrash: dockShowTrash, dockPreviews: dockPreviews,
                        islandEnabled: islandEnabled, islandMusic: islandMusic, islandCharging: islandCharging,
@@ -158,10 +193,13 @@ final class Prefs: ObservableObject {
                        launcherIconSize: launcherIconSize, launcherShowTitles: launcherShowTitles, launcherWidgets: launcherWidgets,
                        launcherHotCorner: launcherHotCorner, launcherWallpaper: launcherWallpaper, launcherDim: launcherDim,
                        musicPlayerStyle: musicPlayerStyle, dockGroupRunning: dockGroupRunning, musicPlayerLyrics: musicPlayerLyrics, dockWidgetTheme: dockWidgetTheme, autoUpdate: autoUpdate,
-                       launcherWidgetLayout: launcherWidgetLayout)
+                       launcherWidgetLayout: launcherWidgetLayout,
+                       paletteWidth: paletteWidth, paletteRows: paletteRows, paletteChips: paletteChips, windowAnimate: windowAnimate, windowDragSnap: windowDragSnap, windowGap: windowGap, menuBarStyle: menuBarStyle)
         let url = Self.url
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(s) { try? data.write(to: url, options: .atomic) }
+        guard let data = try? JSONEncoder().encode(s) else { return }
+        if sync { try? data.write(to: url, options: .atomic) }
+        else { DispatchQueue.global(qos: .utility).async { try? data.write(to: url, options: .atomic) } }
     }
 
     // MARK: launch at login

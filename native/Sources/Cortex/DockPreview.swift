@@ -159,6 +159,7 @@ final class DockPreviewController {
             self.show(for: id)
         }
         dock.$hoveredID.combineLatest(dock.$previewHovering)
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] id, overPreview in self?.changed(id: id, overPreview: overPreview) }
             .store(in: &cancellables)

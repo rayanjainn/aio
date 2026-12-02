@@ -129,15 +129,18 @@ final class PaletteModel: ObservableObject {
     static let headerHeight: CGFloat = 28
     static let searchHeight: CGFloat = 66
     static let footerHeight: CGFloat = 38
-    static let maxBody: CGFloat = 8 * 52 + 3 * 28
+    /// How many result rows fit before the list scrolls (Settings → ⌘K → Height).
+    static var maxBody: CGFloat { CGFloat(min(max(Int(Prefs.shared.paletteRows.rounded()), 4), 14)) * 52 + 3 * 28 }
+    static let chipsHeight: CGFloat = 44
     static let chatBody: CGFloat = 270
     static let appsStripHeight: CGFloat = 86
 
     var showsApps: Bool { query.isEmpty && chat == nil && !runningApps.isEmpty }
+    var showsChips: Bool { query.isEmpty && chat == nil && Prefs.shared.paletteChips }
 
     var totalHeight: CGFloat {
         if chat != nil { return Self.searchHeight + Self.chatBody + Self.footerHeight }
-        let strip = showsApps ? Self.appsStripHeight : 0
+        let strip = (showsApps ? Self.appsStripHeight : 0) + (showsChips ? Self.chipsHeight : 0)
         if rows.isEmpty { return Self.searchHeight + strip + (message != nil || !query.isEmpty ? 56 + Self.footerHeight : 0) }
         var body: CGFloat = 8
         var last = ""
@@ -367,7 +370,17 @@ final class PaletteModel: ObservableObject {
         }
         guard WindowManager.isTrusted else { return rows }
         let wanted = ["New Window", "New Tab", "New", "New Document", "Open…", "Save", "Find…", "Export…", "Print…", "Settings…", "Preferences…"]
-        let entries = MenuItemService.entries(forPID: pid)
+        guard let entries = MenuItemService.cached(forPID: pid) else {
+            // Read in the background; refresh the home list when it arrives (if you haven't started typing).
+            let gen = generation
+            MenuItemService.prefetch(pid) { [weak self] _ in
+                guard let self, self.generation == gen, self.query.isEmpty, self.chat == nil, self.frontPID == pid else { return }
+                let keep = self.selection
+                self.queryChanged()
+                self.selection = min(keep, max(self.rows.count - 1, 0))
+            }
+            return rows
+        }
         var picked: [MenuEntry] = []
         for w in wanted {
             if let e = entries.first(where: { $0.title == w }), !picked.contains(where: { $0.id == e.id }) { picked.append(e) }
@@ -391,22 +404,24 @@ final class PaletteModel: ObservableObject {
         }
         var out: [PaletteRow] = Self.recentRows() + contextRows()
         out += [
+            PaletteRow(id: "home:help", title: "Everything ⌘K can do", subtitle: "AI, GitHub, clipboard, tabs, emoji, translate, events… (type  help)", symbol: "questionmark.circle",
+                       iconPath: nil, tag: "help", kind: .command("query:help"), section: "Quick actions"),
             cmd("timer.25", "Start a 25-minute focus timer", "Shows in the Island", "timer"),
             cmd("window.left", "Snap window to the left half", "Also ⌃⌥←", "rectangle.lefthalf.filled"),
             cmd("window.right", "Snap window to the right half", "Also ⌃⌥→", "rectangle.righthalf.filled"),
             cmd("window.max", "Maximise window", "Also ⌃⌥↩", "rectangle.inset.filled"),
             cmd("app.switcher", "Switch window", "Also ⌥⇥", "macwindow.on.rectangle"),
             PaletteRow(id: "home:layout", title: "Window layouts", subtitle: "Type  layout <name>  to save the current arrangement", symbol: "rectangle.3.group",
-                       iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
+                       iconPath: nil, tag: "", kind: .command("query:layout "), section: "Quick actions"),
             PaletteRow(id: "home:translate", title: "Translate", subtitle: "Type  tr es good morning  (any 2-letter language code)", symbol: "character.bubble",
-                       iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
-            PaletteRow(id: "home:tabs", title: "Search browser tabs", subtitle: "Type  tab <words>", symbol: "safari", iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
-            PaletteRow(id: "home:ai", title: "AI commands", subtitle: "Type  ai  — summarise, fix grammar, explain… on your clipboard", symbol: "sparkles", iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
-            PaletteRow(id: "home:pins", title: "Pinned text", subtitle: "Type  pin  — keep snippets of the clipboard one command away", symbol: "pin", iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
-            PaletteRow(id: "home:cal", title: "Today's schedule", subtitle: "Type  cal  — with Join buttons for calls", symbol: "calendar", iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
+                       iconPath: nil, tag: "", kind: .command("query:tr es "), section: "Quick actions"),
+            PaletteRow(id: "home:tabs", title: "Search browser tabs", subtitle: "Type  tab <words>", symbol: "safari", iconPath: nil, tag: "", kind: .command("query:tab "), section: "Quick actions"),
+            PaletteRow(id: "home:ai", title: "AI commands", subtitle: "Type  ai  — summarise, fix grammar, explain… on your clipboard", symbol: "sparkles", iconPath: nil, tag: "", kind: .command("query:ai "), section: "Quick actions"),
+            PaletteRow(id: "home:pins", title: "Pinned text", subtitle: "Type  pin  — keep snippets of the clipboard one command away", symbol: "pin", iconPath: nil, tag: "", kind: .command("query:pin "), section: "Quick actions"),
+            PaletteRow(id: "home:cal", title: "Today's schedule", subtitle: "Type  cal  — with Join buttons for calls", symbol: "calendar", iconPath: nil, tag: "", kind: .command("query:cal"), section: "Quick actions"),
             PaletteRow(id: "home:event", title: "Add an event or reminder", subtitle: "Type  event lunch with Sam tomorrow 1pm   or   remind call mom at 6pm", symbol: "calendar.badge.plus",
                        iconPath: nil, tag: "", kind: .command("query:event "), section: "Quick actions"),
-            PaletteRow(id: "home:note", title: "Quick note", subtitle: "Type  note <text>  to jot something down", symbol: "square.and.pencil", iconPath: nil, tag: "", kind: .copy(""), section: "Quick actions"),
+            PaletteRow(id: "home:note", title: "Quick note", subtitle: "Type  note <text>  to jot something down", symbol: "square.and.pencil", iconPath: nil, tag: "", kind: .command("query:note "), section: "Quick actions"),
             PaletteRow(id: "home:spaces", title: "Spaces", subtitle: "Type  space work  to save your whole setup and switch back any time", symbol: "square.stack.3d.up",
                        iconPath: nil, tag: "", kind: .command("query:space "), section: "Quick actions"),
             cmd("music", "Full-screen music player", "Vinyl, cover or waves  ·  ⌃⌥P", "record.circle"),
@@ -449,7 +464,7 @@ final class PaletteModel: ObservableObject {
         if lower == "m" || lower.hasPrefix("m ") || lower == "menu" || lower.hasPrefix("menu ") {
             let rest = String(q.drop(while: { $0 != " " })).lowercased().trimmingCharacters(in: .whitespaces)
             if let pid = frontPID {
-                let all = MenuItemService.entries(forPID: pid)
+                let all = MenuItemService.entriesCached(forPID: pid)
                 menuCache = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let words = rest.split(separator: " ").map(String.init)
                 for e in all {
@@ -585,7 +600,10 @@ final class PaletteModel: ObservableObject {
                                   kind: .command((isReminder ? "quickadd.reminder:" : "quickadd.event:") + rest), section: isReminder ? "New reminder" : "New event"))
             return out
         }
-        if lower == "gh" || lower == "github" || lower.hasPrefix("github ") {
+        if lower == "help" || lower.hasPrefix("help ") || lower == "what can you do" {
+            return PaletteCapability.helpRows(filter: String(q.dropFirst(4)).trimmingCharacters(in: .whitespaces))
+        }
+        if lower == "gh" || lower.hasPrefix("gh ") || lower == "github" || lower.hasPrefix("github ") {
             let gh = GitHubService.shared
             let rest = String(q.drop(while: { $0 != " " })).trimmingCharacters(in: .whitespaces).lowercased()
             if !gh.connected {

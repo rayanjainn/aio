@@ -24,8 +24,11 @@ struct NotchShape: Shape {
     }
 }
 
+/// 3:07, or 1:32:01 past an hour (long videos and live streams).
 func clock(_ seconds: Double) -> String {
+    guard seconds.isFinite else { return "0:00" }
     let t = max(0, Int(seconds.rounded()))
+    if t >= 3600 { return String(format: "%d:%02d:%02d", t / 3600, (t % 3600) / 60, t % 60) }
     return String(format: "%d:%02d", t / 60, t % 60)
 }
 
@@ -50,22 +53,42 @@ struct ArtworkView: View {
     }
 }
 
+/// The little level meter beside the notch while music plays: smooth (30 fps) bars that breathe like a real meter.
+/// Paused, it settles into a pause glyph instead of four flat dots that read as "loading".
 struct EqualizerBars: View {
     let active: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.08, paused: !active)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 2.5) {
-                ForEach(0..<4, id: \.self) { i in
-                    let wave = abs(sin(t * (2.2 + Double(i) * 0.7) + Double(i)))
-                    Capsule()
-                        .fill(Color.white.opacity(0.9))
-                        .frame(width: 3, height: active ? CGFloat(5 + 10 * wave) : 4)
+        ZStack {
+            if active {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: false)) { context in
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    HStack(spacing: 2) {
+                        ForEach(0..<4, id: \.self) { i in
+                            Capsule()
+                                .fill(Color.white.opacity(0.92))
+                                .frame(width: 2.6, height: 3 + 11 * Self.level(t, bar: i))
+                        }
+                    }
+                    .frame(height: 16)
                 }
+                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            } else {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(height: 16)
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
             }
-            .frame(height: 16)
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: active)
+    }
+
+    /// 0…1. Three detuned sines per bar so the pattern never visibly repeats.
+    static func level(_ t: Double, bar i: Int) -> CGFloat {
+        let k = Double(i)
+        let v = 0.5 + 0.22 * sin(t * (5.1 + k * 1.3) + k * 1.7) + 0.18 * sin(t * (8.3 - k * 0.9) + k) + 0.1 * sin(t * 13.7 + k * 2.9)
+        return CGFloat(min(1, max(0, v)))
     }
 }
 

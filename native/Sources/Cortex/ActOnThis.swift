@@ -5,23 +5,41 @@ import Carbon.HIToolbox
 enum ActOnThis {
     /// Sends ⌘C to the front app and calls back once the clipboard changes (or after a short wait,
     /// in which case the existing clipboard is used).
-    static func captureSelection(_ done: @escaping () -> Void) {
-        guard WindowManager.isTrusted else { WindowManager.requestAccess(); done(); return }
-        let before = NSPasteboard.general.changeCount
-        let src = CGEventSource(stateID: .combinedSessionState)
-        let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true)
-        let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
-        down?.flags = .maskCommand
-        up?.flags = .maskCommand
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
-        var tries = 0
-        func poll() {
-            tries += 1
-            if NSPasteboard.general.changeCount != before || tries > 8 { done(); return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+    ///
+    /// The hotkey fires while ⌃⌥ are still held, so a ⌘C sent right away reaches the app as ⌃⌥⌘C and copies
+    /// nothing. Wait (briefly) for the keys to come up, then send a clean ⌘C from a private event source so the
+    /// physical modifier state can't leak into it.
+    static func captureSelection(_ done: @escaping (_ copied: Bool) -> Void) {
+        guard WindowManager.isTrusted else { WindowManager.requestAccess(); done(false); return }
+        let held: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+        var waited = 0
+        func sendWhenReleased() {
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            if flags.intersection(held).isEmpty || waited >= 16 { sendCopy() }   // up to ~0.4 s
+            else { waited += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: sendWhenReleased) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+        func sendCopy() {
+            let before = NSPasteboard.general.changeCount
+            let src = CGEventSource(stateID: .privateState)
+            let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true)
+            let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
+            down?.flags = .maskCommand
+            up?.flags = .maskCommand
+            down?.post(tap: .cgSessionEventTap)
+            up?.post(tap: .cgSessionEventTap)
+            var tries = 0
+            func poll() {
+                tries += 1
+                let changed = NSPasteboard.general.changeCount != before
+                if changed || tries > 10 {
+                    if !changed { Log.info("act: nothing was copied (no selection, or the app ignored ⌘C)") }
+                    done(changed); return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: poll)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: poll)
+        }
+        sendWhenReleased()
     }
 
     /// Starts macOS dictation in the front app through its Edit → Start Dictation menu item.

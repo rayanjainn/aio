@@ -174,6 +174,41 @@ struct MenuEntry {
 }
 
 enum MenuItemService {
+    /// Walking a whole menu bar takes 100-200 ms of AX calls (measured), so ⌘K never does it on the main thread
+    /// while opening: it reads a cache and refreshes it in the background.
+    private static let queue = DispatchQueue(label: "aio.menus", qos: .userInitiated)
+    private static var cache: [pid_t: (at: Date, entries: [MenuEntry])] = [:]
+    private static var inFlight: [pid_t: [([MenuEntry]) -> Void]] = [:]
+
+    /// The menu items read in the last `maxAge` seconds, if any (main thread only).
+    static func cached(forPID pid: pid_t, maxAge: TimeInterval = 90) -> [MenuEntry]? {
+        guard let hit = cache[pid], Date().timeIntervalSince(hit.at) < maxAge else { return nil }
+        return hit.entries
+    }
+
+    /// Cached entries, or read them now (blocking) and cache them. For typed menu searches, where the answer is needed.
+    static func entriesCached(forPID pid: pid_t) -> [MenuEntry] {
+        if let hit = cached(forPID: pid) { return hit }
+        let e = entries(forPID: pid)
+        cache[pid] = (Date(), e)
+        return e
+    }
+
+    /// Reads the menu bar in the background; `done` runs on the main thread (main thread only).
+    static func prefetch(_ pid: pid_t, done: (([MenuEntry]) -> Void)? = nil) {
+        if inFlight[pid] != nil { if let done { inFlight[pid]?.append(done) }; return }
+        inFlight[pid] = done.map { [$0] } ?? []
+        if cache.count > 24 { cache = cache.filter { Date().timeIntervalSince($0.value.at) < 300 } }
+        queue.async {
+            let e = entries(forPID: pid)
+            DispatchQueue.main.async {
+                cache[pid] = (Date(), e)
+                let waiting = inFlight.removeValue(forKey: pid) ?? []
+                waiting.forEach { $0(e) }
+            }
+        }
+    }
+
     static func entries(forPID pid: pid_t) -> [MenuEntry] {
         guard AXIsProcessTrusted() else { return [] }
         let app = AXUIElementCreateApplication(pid)

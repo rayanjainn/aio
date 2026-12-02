@@ -484,10 +484,31 @@ struct MusicPlayerView: View {
     private func artLayout(in size: CGSize, showLyrics: Bool) -> some View {
         ZStack {
             if let art = bridge.info?.artwork {
-                Color.clear.overlay {
-                    Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                let scale = NSScreen.main?.backingScaleFactor ?? 2
+                let sharpEnough = Self.pixelWidth(art) >= size.width * scale * 0.6
+                ZStack {
+                    // Always fill the screen; a small or video-shaped image (a YouTube thumbnail) fills it blurred and
+                    // sits sharp in the middle instead of being stretched into mush.
+                    Color.clear.overlay {
+                        Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                            .blur(radius: sharpEnough ? 0 : 60).scaleEffect(sharpEnough ? 1 : 1.15)
+                    }
+                    .clipped()
+                    if !sharpEnough {
+                        Color.black.opacity(0.25)
+                        let aspect = art.size.height > 0 ? art.size.width / art.size.height : 1
+                        let maxW = min(size.width * (showLyrics ? 0.42 : 0.62), Self.pixelWidth(art) / scale * 2.2)
+                        let maxH = size.height * 0.58
+                        let w = min(maxW, maxH * aspect)
+                        Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                            .frame(width: w, height: w / max(aspect, 0.01))
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .shadow(color: .black.opacity(0.55), radius: 40, y: 18)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: showLyrics ? .leading : .center)
+                            .padding(.leading, showLyrics ? size.width * 0.06 : 0)
+                            .padding(.bottom, size.height * 0.12)
+                    }
                 }
-                .clipped()
                 .id(trackKey)
                 .transition(.opacity)
             }
@@ -513,6 +534,12 @@ struct MusicPlayerView: View {
     }
 
     @State private var tint: Color = Color(red: 0.55, green: 0.12, blue: 0.14)
+
+    /// The real pixel width of an image (NSImage.size is in points and lies for most artwork).
+    static func pixelWidth(_ image: NSImage) -> CGFloat {
+        let reps = image.representations.map { CGFloat($0.pixelsWide) }.filter { $0 > 0 }
+        return reps.max() ?? image.size.width
+    }
 
     private func updateTint() {
         guard let art = bridge.info?.artwork, let c = ArtworkPalette.accent(art) else { return }

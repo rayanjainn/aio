@@ -30,9 +30,7 @@ struct DockRootView: View {
                 case .item(let item):
                     DockIcon(model: model, item: item, itemIndex: itemIndexes[item.id] ?? 0, scale: scale(at: index), isFront: model.frontBundle == item.value)
                 case .divider:
-                    Capsule().fill(Color.white.opacity(0.22))
-                        .frame(width: vertical ? model.iconSize * 0.6 : 1.5, height: vertical ? 1.5 : model.iconSize * 0.6)
-                        .frame(width: vertical ? nil : DockModel.dividerLength, height: vertical ? DockModel.dividerLength : model.iconSize)
+                    DockResizeHandle(model: model, vertical: vertical)
                 }
             }
         }
@@ -250,5 +248,54 @@ enum DockBadge {
         guard !t.isEmpty else { return nil }
         if let n = Int(t) { return n <= 0 ? nil : (n > 99 ? "99+" : String(n)) }
         return t.count <= 3 ? t : ""
+    }
+}
+
+
+/// The divider doubles as a size handle, like the macOS Dock's: drag it toward the screen centre to grow the icons,
+/// toward the edge to shrink them. Double-click resets to 44 pt.
+struct DockResizeHandle: View {
+    @ObservedObject var model: DockModel
+    let vertical: Bool
+    @State private var hovering = false
+    @State private var startSize: CGFloat?
+    @State private var startMouse: CGPoint = .zero
+
+    var body: some View {
+        let active = hovering || startSize != nil
+        Capsule().fill(Color.white.opacity(active ? 0.55 : 0.22))
+            .frame(width: vertical ? model.iconSize * 0.6 : (active ? 2.5 : 1.5), height: vertical ? (active ? 2.5 : 1.5) : model.iconSize * 0.6)
+            .frame(width: vertical ? nil : DockModel.dividerLength, height: vertical ? DockModel.dividerLength : model.iconSize)
+            .contentShape(Rectangle().inset(by: -4))
+            .onHover { h in
+                withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+                if h { (vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() } else if startSize == nil { NSCursor.pop() }
+            }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { _ in
+                    // Screen coordinates: the Dock window itself resizes under the pointer while you drag.
+                    let m = NSEvent.mouseLocation
+                    if startSize == nil { startSize = model.iconSize; startMouse = m }
+                    guard let base = startSize else { return }
+                    let delta: CGFloat
+                    switch model.edge {
+                    case "left": delta = m.x - startMouse.x
+                    case "right": delta = startMouse.x - m.x
+                    default: delta = m.y - startMouse.y
+                    }
+                    let size = Self.size(from: base, drag: delta)
+                    if abs(size - CGFloat(Prefs.shared.dockIconSize)) >= 1 { Prefs.shared.dockIconSize = Double(size) }
+                }
+                .onEnded { _ in
+                    startSize = nil
+                    if !hovering { NSCursor.pop() }
+                })
+            .onTapGesture(count: 2) { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { Prefs.shared.dockIconSize = 44 } }
+            .help("Drag to resize the Dock · double-click for the default size")
+    }
+
+    /// Pure mapping (tested): half a point of icon per point dragged, clamped to 28…96, whole points.
+    static func size(from base: CGFloat, drag: CGFloat) -> CGFloat {
+        (min(96, max(28, base + drag * 0.5))).rounded()
     }
 }
