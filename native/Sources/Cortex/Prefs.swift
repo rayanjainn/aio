@@ -74,6 +74,9 @@ final class Prefs: ObservableObject {
     @Published var theme: String = "frost" { didSet { save() } }
     @Published var widgetSnap: Bool = true { didSet { save() } }
     @Published var dockStacks: Bool = true { didSet { save() } }
+    @Published var topBar: Bool = false { didSet { save() } }
+    @Published var topBarModules: [String] = TopBarModule.standard.map(\.rawValue) { didSet { save() } }
+    @Published var topBarSeconds: Bool = false { didSet { save() } }
 
     private var loading = true
 
@@ -91,6 +94,7 @@ final class Prefs: ObservableObject {
         var launcherWidgetLayout: LauncherWidgetLayout?
         var paletteWidth: Double?, paletteRows: Double?, paletteChips: Bool?, windowAnimate: Bool?, windowDragSnap: Bool?, windowGap: Double?, menuBarStyle: String?
         var cmdTabSwitcher: Bool?, launcherColumns: Double?, theme: String?, widgetSnap: Bool?, dockStacks: Bool?
+        var topBar: Bool?, topBarModules: [String]?, topBarSeconds: Bool?
     }
 
     private static var url: URL {
@@ -165,6 +169,9 @@ final class Prefs: ObservableObject {
             theme = s.theme ?? "frost"
             widgetSnap = s.widgetSnap ?? true
             dockStacks = s.dockStacks ?? true
+            topBar = s.topBar ?? false
+            topBarModules = s.topBarModules ?? TopBarModule.standard.map(\.rawValue)
+            topBarSeconds = s.topBarSeconds ?? false
         }
         loading = false
     }
@@ -206,7 +213,8 @@ final class Prefs: ObservableObject {
                        musicPlayerStyle: musicPlayerStyle, dockGroupRunning: dockGroupRunning, musicPlayerLyrics: musicPlayerLyrics, dockWidgetTheme: dockWidgetTheme, autoUpdate: autoUpdate,
                        launcherWidgetLayout: launcherWidgetLayout,
                        paletteWidth: paletteWidth, paletteRows: paletteRows, paletteChips: paletteChips, windowAnimate: windowAnimate, windowDragSnap: windowDragSnap, windowGap: windowGap, menuBarStyle: menuBarStyle,
-                       cmdTabSwitcher: cmdTabSwitcher, launcherColumns: launcherColumns, theme: theme, widgetSnap: widgetSnap, dockStacks: dockStacks)
+                       cmdTabSwitcher: cmdTabSwitcher, launcherColumns: launcherColumns, theme: theme, widgetSnap: widgetSnap, dockStacks: dockStacks,
+                       topBar: topBar, topBarModules: topBarModules, topBarSeconds: topBarSeconds)
         let url = Self.url
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(s) else { return }

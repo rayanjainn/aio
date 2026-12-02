@@ -453,6 +453,15 @@ struct DockPane: View {
                     }
                 }
             }
+            Section("Top Bar") {
+                Toggle("Use the AIO Top Bar instead of the macOS menu bar", isOn: $prefs.topBar)
+                Text("Same height as your menu bar, clear over the wallpaper. Every app menu is read live and opens as a real menu. Needs Accessibility.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if prefs.topBar {
+                    TopBarModulesEditor(prefs: prefs)
+                    Toggle("Show seconds in the clock", isOn: $prefs.topBarSeconds)
+                }
+            }
             Section("Menu bar") {
                 Toggle("Also show the Dock as a menu in the menu bar", isOn: $prefs.dockMenuBar)
             }
@@ -524,6 +533,15 @@ struct AppearancePane: View {
                 Toggle("Show what ⌘K can do (AI, GitHub, Clipboard…) under the search field", isOn: $prefs.paletteChips)
                 Button("Reset size") { prefs.paletteWidth = 740; prefs.paletteRows = 8 }
                 Text("Open ⌘K while you drag to see it change. Type  help  in ⌘K for the full list of commands.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Top Bar") {
+                Toggle("Use the AIO Top Bar instead of the macOS menu bar", isOn: $prefs.topBar)
+                Text("Same height as your menu bar, clear over the wallpaper. Every app menu is read live and opens as a real menu. Needs Accessibility.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if prefs.topBar {
+                    TopBarModulesEditor(prefs: prefs)
+                    Toggle("Show seconds in the clock", isOn: $prefs.topBarSeconds)
+                }
             }
             Section("Menu bar") {
                 Picker("Style", selection: $prefs.menuBarStyle) {
@@ -883,5 +901,45 @@ struct LauncherPane: View {
                 }
             }
         }
+    }
+}
+
+
+/// Which modules sit on the right of the Top Bar, and in what order.
+struct TopBarModulesEditor: View {
+    @ObservedObject var prefs: Prefs
+
+    var body: some View {
+        let on = prefs.topBarModules
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(on.enumerated()), id: \.element) { i, id in
+                if let m = TopBarModule(rawValue: id) {
+                    HStack {
+                        Image(systemName: m.symbol).frame(width: 20)
+                        Text(m.title)
+                        Spacer()
+                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(i == 0).help("Move left")
+                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).disabled(i == on.count - 1).help("Move right")
+                        Button { prefs.topBarModules.remove(at: i) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Remove")
+                    }
+                }
+            }
+            let off = TopBarModule.allCases.filter { !on.contains($0.rawValue) }
+            if !off.isEmpty {
+                Menu("Add a module") {
+                    ForEach(off) { m in Button { prefs.topBarModules.insert(m.rawValue, at: max(0, prefs.topBarModules.count - 1)) } label: { Label(m.title, systemImage: m.symbol) } }
+                }
+                .fixedSize()
+            }
+            Button("Reset modules") { prefs.topBarModules = TopBarModule.standard.map(\.rawValue) }.buttonStyle(.link)
+        }
+    }
+
+    private func move(_ i: Int, _ d: Int) {
+        var list = prefs.topBarModules
+        let j = i + d
+        guard list.indices.contains(j) else { return }
+        list.swapAt(i, j)
+        prefs.topBarModules = list
     }
 }

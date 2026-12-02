@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             engine: engine))
         setUpStatusItem()
         MenuBarStyler.shared.start()
+        TopBarController.shared.start(bridge: nowPlaying, power: power)
         if !Prefs.shared.onboardingDone { onboarding.show() }
         checkForUpdatesQuietly()
         if !WindowManager.isTrusted {
@@ -297,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openPalette() { palette?.show() }
+    func openPaletteFromBar(query: String = "") { if query.isEmpty { palette?.show() } else { palette?.show(query: query) } }
 
     /// Checks 20 s after launch and then every 6 hours. With automatic updates on (the default) a new
     /// version installs itself once you've been away from the keyboard for a minute; otherwise the ✦ menu offers it.

@@ -15,7 +15,8 @@ final class MenuBarStyler {
     func start() {
         guard !started else { return }
         started = true
-        Prefs.shared.$menuBarStyle.removeDuplicates()
+        Prefs.shared.$menuBarStyle.removeDuplicates().map { _ in () }
+            .merge(with: Prefs.shared.$topBar.removeDuplicates().map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.rebuild() } }
             .store(in: &cancellables)
@@ -44,7 +45,7 @@ final class MenuBarStyler {
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         let style = Prefs.shared.menuBarStyle
-        guard style != "off", !Self.menuBarAutoHides else { return }
+        guard style != "off", !Self.menuBarAutoHides, !Prefs.shared.topBar else { return }
         for screen in NSScreen.screens {
             let h = Self.menuBarHeight(screen)
             let frame = NSRect(x: screen.frame.minX, y: screen.frame.maxY - h, width: screen.frame.width, height: h)
